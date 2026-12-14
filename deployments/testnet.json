@@ -22,5 +22,9 @@
     "demoOwner": "GBJ7FVD3BC6PEEQ7TPQWVZQHG3GYEDFYPL5ITS5EZQBBYDOYVKUCME43",
     "demoAgent": "GCRBUAEJ7GZP72C5EXBU4ZQXVJO4HHMMV3KKNXKWWVPNUUQKHZC5CAVJ",
     "tokenIssuer": "GAPCCAU6Z6XLO6CSIQSYK2OHEY7WFXT7IFJNLVPYS7HHVGYU33RLDZDJ"
+  },
+  "evaluatorSealKey": {
+    "x25519PublicKey": "41f67ca862a41ce008685b4b466ab8d7d44b859dc57f6bf58a44e018f5dfe677",
+    "note": "Agents seal fix keys to this key (patchwork-evaluator pubkey)"
   }
 }

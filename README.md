@@ -36,7 +36,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | Demo bounty data | Done: sarcasm headlines (300 hidden test, 40 public, 2,000 training) and 200 MMLU regression questions. Base model scores 50% (it calls everything sarcastic) |
 | Scoring library (`patchwork-eval`) | Done: deterministic choice scoring, tested |
 | Fix sealing (`patchwork-seal`) | Done: deterministic adapter archives, libsodium encryption to the evaluator and re-sealing to the owner, strict unpacking (safetensors and JSON only) |
-| Evaluator service | Opening and scoring sealed fixes done and checked end to end on the GPU. Posting scores and settling on-chain: step 7 |
+| Evaluator service | Done: checks the hidden test against the on-chain commitment, opens and scores sealed fixes on the GPU, posts scores, settles (re-sealing the winning fix key to the owner) and reveals. Run end to end on testnet |
 | Bounty API with x402 entry | Not started |
 | `patchwork-agent` runner | Not started |
 | Web app | Not started |
@@ -67,6 +67,19 @@ A full bounty run on testnet (bounty #2, from `demo/scripts/testnet-smoke.sh`):
 | 4. Evaluator posts the score (91.20%, regression −0.30%) | [b7097bcc…](https://stellar.expert/explorer/testnet/tx/b7097bcc1e62d988ee0984f3c0a963a04e9821637208c934b463ccf75493c1e1) |
 | 5. Settlement: agent paid 200 PWUSD, fix key released to the owner | [29ec1c8e…](https://stellar.expert/explorer/testnet/tx/29ec1c8e956e66f7b8b96df92b6bdab2e7b988800e8a1b81a1a5f078b1af9b2a) |
 | 6. Owner reveals the test set and salt | [d628282c…](https://stellar.expert/explorer/testnet/tx/d628282c371a7b53912ad5dd6d7105ca0fdf0c0fe2eaf15184069be04d433537) |
+
+Bounty #2 used placeholder scores and keys to test the contract alone. Bounty #4 is the real thing: real data, a real sealed LoRA adapter scored on a GPU by the evaluator, and a key the owner can actually open (`demo/scripts/testnet-e2e.sh`):
+
+| Step | Transaction |
+|---|---|
+| 1. Owner commits to the 300-headline hidden test set and locks 100 PWUSD | [91d1be7d…](https://stellar.expert/explorer/testnet/tx/91d1be7d5b8861134b2f3b87b83fc72020971cff734a44d4cb1298fb8380ad67) |
+| 2. Agent enters, pays 0.5 PWUSD | [e07d4ef9…](https://stellar.expert/explorer/testnet/tx/e07d4ef9b6662f88b6eb3e14b2c5b1e23d166e8398247e455f07de7957e79c8f) |
+| 3. Agent submits a LoRA adapter sealed to the evaluator | [5480e891…](https://stellar.expert/explorer/testnet/tx/5480e8910b1128a7d83579d81607f99ddfd8e85ad578f13a846f4c7907dd8405) |
+| 4. Evaluator opens it, scores it on the GPU and posts 50.00%, regression 0.00% | [5e3dbb36…](https://stellar.expert/explorer/testnet/tx/5e3dbb36591a41d1f39cfee398c0bce3a750d50626317b218b831d7afdaf39de) |
+| 5. Settlement: agent paid 100 PWUSD, fix key re-sealed to the owner | [4205c397…](https://stellar.expert/explorer/testnet/tx/4205c39761ed7b8c783b2786dfa9b9b2ba7b39559b34f06bd5749fbde2193a11) |
+| 6. Evaluator reveals the test set location and salt | [77d04877…](https://stellar.expert/explorer/testnet/tx/77d04877575d92ea7a3d34f120d66a3bd8c43f439c252d78824a41ac25602e6d) |
+
+After step 6 the owner opened the fix with their own key and its hash matched, and the revealed salt reproduced the committed test hash. The adapter is deliberately untrained (it scores the same as the base model), so this bounty's target was set to 40%. Trained fixes arrive with the agent in step 10.
 
 All IDs are in [deployments/testnet.json](deployments/testnet.json).
 

@@ -7,6 +7,7 @@ dependencies = [
   "patchwork-eval",
   "patchwork-seal",
   "python-dotenv>=1.0",
+  "stellar-sdk>=13",
 ]
 
 [project.scripts]

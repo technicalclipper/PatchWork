@@ -1,0 +1,54 @@
+# Evaluator
+
+The neutral party that opens sealed fixes, scores them on the hidden test set and settles bounties on-chain. For the MVP it is trusted: see "What's trusted" in the [main README](../../README.md).
+
+## What it does
+
+| Step | When | On-chain call |
+|---|---|---|
+| Register a bounty | The owner hands over the hidden test set and salt | none. It checks `sha256(test set ‖ salt)` against the bounty's `test_hash` and refuses a mismatch |
+| Score | Any time a fix is unscored, before or after the deadline | `post_score(bounty, submission, score, regression)` |
+| Settle | After the deadline, once every fix is scored | `settle(bounty, owner_key)`: the winner's fix key re-sealed to the owner's X25519 key; no key when nothing is eligible, which refunds the owner |
+| Reveal | After settlement | `reveal(evaluator, bounty, test_uri, salt)` so anyone can re-check the commitment and re-run scoring |
+
+Scoring a fix:
+
+1. Fetch the sealed blob (`patchwork://` storage, `file://` or `https://`).
+2. Open the fix key with the evaluator's X25519 secret, decrypt the archive and check it against the on-chain `fix_hash`. This happens before the model loads, so a bad fix costs no GPU time.
+3. Unpack it. Only `adapter_config.json` and `adapter_model.safetensors` are allowed: no pickles and no code.
+4. Attach the LoRA adapter to the base model and score the hidden test set and the MMLU regression set, then detach it.
+5. Regression = base MMLU score − patched MMLU score, in basis points. The contract decides `clean` and `eligible` from the bounty's own limits.
+
+A fix that can't be opened, doesn't match its hash or doesn't load is posted as score 0 with regression 100%, so it is never eligible and the bounty can still settle. A problem with the owner's setup (wrong model) is never posted against an agent.
+
+Per-fix reports are saved in `.data/evaluator/reports/<bounty>-<submission>.json`.
+
+## Commands
+
+```bash
+uv run patchwork-evaluator keygen                 # once: X25519 key pair, secret into .env
+uv run patchwork-evaluator pubkey                 # what agents seal fix keys to
+uv run patchwork-evaluator register 3 --spec demo/bounty/spec.json \
+    --hidden demo/bounty/hidden/test.jsonl --salt <hex> [--test-uri <url>]
+uv run patchwork-evaluator status 3
+uv run patchwork-evaluator score 3                # score unscored fixes, post scores
+uv run patchwork-evaluator settle 3
+uv run patchwork-evaluator reveal 3
+uv run patchwork-evaluator run                    # all of the above, every 15 s
+uv run patchwork-evaluator score-fix ...          # score one sealed fix offline
+```
+
+It signs with `EVALUATOR_SECRET` (a raw `S…` key or a Stellar CLI identity name such as `pw-evaluator`), which must be the contract's configured evaluator.
+
+## Code
+
+| File | Purpose |
+|---|---|
+| `chain.py` | Soroban client: reads by simulation, writes signed and polled; contract errors by name |
+| `registry.py` | Bounties held, with the commitment check |
+| `scoring.py` | Opening fixes and scoring adapters on the base model |
+| `service.py` | Score, settle, reveal and the `run` loop |
+| `storage.py` | Fetching blobs by URI |
+| `cli.py` | The commands above |
+
+Tests: `uv run pytest services/evaluator/tests`. The service tests run the score → settle → reveal rules against a fake contract, including the owner opening the winning fix.

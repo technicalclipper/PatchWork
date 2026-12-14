@@ -1,21 +1,28 @@
 """Evaluator command line.
 
-  patchwork-evaluator keygen
-      Creates the evaluator's X25519 key pair and stores the secret in .env.
+Keys
+  patchwork-evaluator keygen          create the X25519 key pair (secret goes into .env)
+  patchwork-evaluator pubkey          print the public key agents seal fix keys to
 
-  patchwork-evaluator pubkey
-      Prints the public key agents seal fix keys to.
+Bounties
+  patchwork-evaluator register BOUNTY_ID --spec SPEC --hidden TEST --salt HEX [--test-uri URI]
+                                      hold a bounty's hidden test set (checked against the chain)
+  patchwork-evaluator status BOUNTY_ID
+  patchwork-evaluator score BOUNTY_ID score every unscored submission and post the scores
+  patchwork-evaluator settle BOUNTY_ID
+  patchwork-evaluator reveal BOUNTY_ID
+  patchwork-evaluator run             do all of the above for registered bounties, in a loop
 
-  patchwork-evaluator score --spec demo/bounty/spec.json \
-      --hidden demo/bounty/hidden/test.jsonl \
-      --blob patchwork://fixes/<hash>.sealed --sealed-key HEX --fix-hash HEX
-      Opens and scores one sealed fix and prints the report.
+Offline
+  patchwork-evaluator score-fix --spec ... --hidden ... --blob URI --sealed-key HEX --fix-hash HEX
+                                      score one sealed fix without touching the chain
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -25,6 +32,9 @@ from .config import ROOT, load_settings
 from .storage import fetch_blob
 
 ENV_VAR = "EVALUATOR_X25519_SECRET"
+
+
+# -- keys ----------------------------------------------------------------------
 
 
 def cmd_keygen(_args) -> int:
@@ -47,14 +57,130 @@ def cmd_pubkey(_args) -> int:
     return 0
 
 
-def cmd_score(args) -> int:
-    # Imported here so keygen and pubkey start fast (no PyTorch import).
-    from .scoring import Bounty, Scorer, open_submission
+# -- chain-backed commands -----------------------------------------------------
+
+
+def _contract():
+    from .chain import BountyContract
+
+    load_settings()  # loads .env
+    return BountyContract.from_env()
+
+
+def _registry():
+    from .registry import Registry
+
+    return Registry(load_settings().work_dir / "bounties")
+
+
+def _evaluator(device: str | None = None, scoring: bool = True):
+    from .service import Evaluator, gpu_scorer
 
     settings = load_settings()
-    bounty = Bounty.from_files(args.spec, args.hidden, ROOT)
+    return Evaluator(
+        contract=_contract(),
+        registry=_registry(),
+        x25519_secret=settings.x25519_secret,
+        storage_dir=settings.storage_dir,
+        work_dir=settings.work_dir,
+        score_fix=gpu_scorer(ROOT, settings.work_dir, device or settings.device) if scoring else None,
+        root=ROOT,
+    )
+
+
+def _rel(path: Path) -> str:
+    """Path relative to the repo root, with forward slashes."""
+    path = path.resolve()
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def cmd_register(args) -> int:
+    from .registry import CommitmentMismatch, Registration
+
+    bounty = _contract().get_bounty(args.bounty_id)
+    spec = json.loads(args.spec.read_text(encoding="utf-8"))
+    if bounty.model_uri.removeprefix("hf://") != spec["model"]["base"]:
+        raise SystemExit(f"spec model {spec['model']['base']} differs from on-chain model {bounty.model_uri}")
+    reg = Registration(
+        bounty_id=args.bounty_id,
+        spec=_rel(args.spec),
+        hidden_test=_rel(args.hidden),
+        salt=args.salt.lower(),
+        test_uri=args.test_uri,
+    )
+    try:
+        _registry().add(reg, bounty.test_hash)
+    except CommitmentMismatch as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+    print(f"bounty #{args.bounty_id} registered: hidden test matches the on-chain commitment {bounty.test_hash}")
+    return 0
+
+
+def cmd_status(args) -> int:
+    contract = _contract()
+    b = contract.get_bounty(args.bounty_id)
+    now = contract.latest_ledger_time()
+    status = {
+        "bounty": b.id,
+        "status": b.status,
+        "reward": b.reward,
+        "target_score": b.target_score,
+        "max_regression": b.max_regression,
+        "deadline_in_seconds": b.deadline - now,
+        "submissions": b.submission_count,
+        "scored": b.scored_count,
+        "leader": b.leader,
+        "leader_score": b.leader_score,
+        "winner": b.winner,
+        "registered": _registry().get(b.id) is not None,
+        "fixes": [
+            {"id": s.id, "agent": s.agent, "score": s.score, "regression": s.regression,
+             "clean": s.clean, "eligible": s.eligible}
+            for s in contract.submissions(b)
+        ],
+    }
+    print(json.dumps(status, indent=2))
+    return 0
+
+
+def cmd_score(args) -> int:
+    outcomes = _evaluator(args.device).score_pending(args.bounty_id)
+    for out in outcomes or ["nothing to score"]:
+        print(out)
+    return 0
+
+
+def cmd_settle(args) -> int:
+    out = _evaluator(scoring=False).settle(args.bounty_id)
+    print(out)
+    return 0 if out.action in ("settled", "refunded", "already-finished") else 3
+
+
+def cmd_reveal(args) -> int:
+    print(_evaluator(scoring=False).reveal(args.bounty_id))
+    return 0
+
+
+def cmd_run(args) -> int:
+    _evaluator(args.device).run(interval=args.interval)
+    return 0
+
+
+# -- offline -------------------------------------------------------------------
+
+
+def cmd_score_fix(args) -> int:
+    # Imported here so the other commands start fast (no PyTorch import).
+    from .scoring import BountyData, Scorer, open_submission
+
+    settings = load_settings()
+    bounty = BountyData.from_files(args.spec, args.hidden, ROOT)
     if args.limit:
-        bounty = Bounty(
+        bounty = BountyData(
             base_model=bounty.base_model,
             task=bounty.task,
             target_bps=bounty.target_bps,
@@ -77,13 +203,38 @@ def cmd_score(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="patchwork-evaluator")
+    p = argparse.ArgumentParser(prog="patchwork-evaluator", description="Patchwork evaluator")
+    p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("keygen", help="create the evaluator key pair").set_defaults(func=cmd_keygen)
     sub.add_parser("pubkey", help="print the evaluator public key").set_defaults(func=cmd_pubkey)
 
-    s = sub.add_parser("score", help="open and score one sealed fix")
+    r = sub.add_parser("register", help="hold a bounty's hidden test set")
+    r.add_argument("bounty_id", type=int)
+    r.add_argument("--spec", type=Path, required=True)
+    r.add_argument("--hidden", type=Path, required=True)
+    r.add_argument("--salt", required=True, help="32-byte hex salt the owner committed with")
+    r.add_argument("--test-uri", help="where the test set is published at reveal")
+    r.set_defaults(func=cmd_register)
+
+    for name, func, help_ in (
+        ("status", cmd_status, "show a bounty and its fixes"),
+        ("score", cmd_score, "score unscored fixes and post the scores"),
+        ("settle", cmd_settle, "settle a finished bounty"),
+        ("reveal", cmd_reveal, "publish the test set location and salt"),
+    ):
+        c = sub.add_parser(name, help=help_)
+        c.add_argument("bounty_id", type=int)
+        c.add_argument("--device")
+        c.set_defaults(func=func)
+
+    run = sub.add_parser("run", help="watch registered bounties and act when due")
+    run.add_argument("--interval", type=float, default=15.0)
+    run.add_argument("--device")
+    run.set_defaults(func=cmd_run)
+
+    s = sub.add_parser("score-fix", help="score one sealed fix offline")
     s.add_argument("--spec", type=Path, required=True)
     s.add_argument("--hidden", type=Path, required=True, help="hidden test set (JSONL)")
     s.add_argument("--blob", required=True, help="patchwork://, file:// or https:// URI")
@@ -91,9 +242,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--fix-hash", required=True, help="hex, from submit_fix")
     s.add_argument("--limit", type=int, help="score only the first N examples of each set")
     s.add_argument("--device")
-    s.set_defaults(func=cmd_score)
+    s.set_defaults(func=cmd_score_fix)
 
     args = p.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
     return args.func(args)
 
 

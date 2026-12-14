@@ -87,9 +87,11 @@ bash demo/scripts/testnet-smoke.sh
 | Demo baseline | `uv run python demo/scripts/run_baseline.py` |
 | Evaluator key | `uv run patchwork-evaluator keygen` (stores the secret in `.env`, prints the public key agents seal to) |
 | Seal an adapter | `uv run patchwork-seal seal --adapter DIR --to $(uv run patchwork-evaluator pubkey) --out .data/fix` |
-| Score a sealed fix | `uv run patchwork-evaluator score --spec demo/bounty/spec.json --hidden demo/bounty/hidden/test.jsonl --blob patchwork://fixes/<hash>.sealed --sealed-key <hex> --fix-hash <hex>` |
+| Score a sealed fix offline | `uv run patchwork-evaluator score-fix --spec demo/bounty/spec.json --hidden demo/bounty/hidden/test.jsonl --blob patchwork://fixes/<hash>.sealed --sealed-key <hex> --fix-hash <hex>` |
 | Untrained test adapter | `uv run python demo/scripts/make_test_adapter.py` (scores exactly the baseline; checks the whole path) |
-| Evaluator service (post scores, settle) | _step 7_ |
+| Evaluator (register, score, settle, reveal, run) | see [services/evaluator/README.md](services/evaluator/README.md) |
+| Evaluator tests | `uv run pytest services/evaluator/tests` |
+| Testnet end-to-end (real evaluator, about 8 min) | `bash demo/scripts/testnet-e2e.sh` |
 | API | _step 8–9_ |
 | Agent | _step 10–11_ |
 | Web app | _step 12–14_ |

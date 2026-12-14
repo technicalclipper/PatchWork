@@ -22,7 +22,7 @@ from patchwork_seal import FixError, open_fix, unpack_adapter
 
 
 @dataclass(frozen=True)
-class Bounty:
+class BountyData:
     """What the evaluator needs to score fixes for one bounty."""
 
     base_model: str
@@ -33,7 +33,7 @@ class Bounty:
     regression: list[dict]
 
     @classmethod
-    def from_files(cls, spec_path: Path, hidden_test_path: Path, root: Path) -> "Bounty":
+    def from_files(cls, spec_path: Path, hidden_test_path: Path, root: Path) -> "BountyData":
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
         return cls(
             base_model=spec["model"]["base"],
@@ -90,7 +90,7 @@ class Scorer:
             self._base_scores[key] = evaluate(self.model, self.tokenizer, task, examples).score_bps
         return self._base_scores[key]
 
-    def score_adapter(self, adapter_dir: Path, bounty: Bounty) -> tuple[int, int]:
+    def score_adapter(self, adapter_dir: Path, bounty: BountyData) -> tuple[int, int]:
         """(hidden-test score, regression-set score) with the adapter attached."""
         from peft import PeftModel
 
@@ -107,7 +107,7 @@ class Scorer:
             self.model = patched.unload()
         return test.score_bps, reg.score_bps
 
-    def score_fix(self, bounty: Bounty, archive: bytes, fix_hash: str, work_dir: Path) -> ScoreReport:
+    def score_fix(self, bounty: BountyData, archive: bytes, fix_hash: str, work_dir: Path) -> ScoreReport:
         """Unpacks and scores one fix archive (already opened with `open_submission`)."""
         if bounty.base_model != self.base_model:
             raise ValueError(f"scorer is loaded with {self.base_model}, bounty uses {bounty.base_model}")
