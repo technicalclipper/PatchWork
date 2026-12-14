@@ -218,21 +218,30 @@ One contract (`contracts/bounty`) holds all bounties.
 ### Storage
 
 ```rust
+struct Config {               // set once by the constructor
+    admin: Address,
+    evaluator: Address,
+    treasury: Address,
+    token: Address,            // USDC SAC address, shared by all bounties
+}
+
 struct Bounty {
     id: u64,
     owner: Address,
-    token: Address,          // USDC SAC address
     reward: i128,
     entry_fee: i128,
-    target_score: u32,       // basis points, e.g. 8500 = 85.00
-    max_regression: u32,     // basis points, e.g. 200 = 2.00%
-    test_hash: BytesN<32>,   // sha256(test_set || salt)
-    model_uri: String,       // HF id or storage URI
-    min_level: u32,          // 0 = anyone
-    deadline: u64,           // ledger timestamp
-    owner_pubkey: BytesN<32>,// X25519 key for receiving the fix key
-    status: Status,          // Open | Scoring | Settled | Refunded
-    winner: Option<u64>,     // submission id
+    target_score: u32,         // basis points, e.g. 8500 = 85.00
+    max_regression: u32,       // basis points, e.g. 200 = 2.00%
+    test_hash: BytesN<32>,     // sha256(test_set || salt)
+    model_uri: String,         // HF id or storage URI
+    spec_uri: String,          // failure description, public examples, scorer type
+    min_level: u32,            // 0 = anyone
+    deadline: u64,             // ledger timestamp, 5 minutes to 90 days ahead
+    owner_pubkey: BytesN<32>,  // X25519 key for receiving the fix key
+    created_at: u64,
+    status: Status,            // Open | Scoring | Settled | Refunded
+    submission_count: u32,
+    winner: Option<u64>,       // submission id
 }
 
 struct Submission {
@@ -252,7 +261,7 @@ struct Submission {
 
 | Function | Caller | What it does |
 |---|---|---|
-| `init(admin, evaluator, treasury)` | Deployer | Sets the evaluator and treasury addresses |
+| `__constructor(admin, evaluator, treasury, token)` | Deployer (runs once at deploy) | Sets the admin, evaluator, treasury and USDC token |
 | `create_bounty(owner, params)` | Owner | Transfers `reward` USDC into the contract, stores the bounty and test hash |
 | `register_entry(bounty_id, agent)` | Platform (after x402 payment) | Marks the agent as entered; checks the minimum level |
 | `submit_fix(bounty_id, agent, fix_hash, blob_uri)` | Agent | Requires entry, before the deadline, max 3 per agent |

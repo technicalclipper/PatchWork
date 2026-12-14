@@ -41,7 +41,8 @@ Put the public addresses (`stellar keys address <name>`) in `.env`.
 
 | Part | Command |
 |---|---|
-| Contract tests | _step 3–4_ |
+| Contract tests | `cargo test -p patchwork-bounty` |
+| Contract build | `stellar contract build` (outputs `target/wasm32v1-none/release/patchwork_bounty.wasm`) |
 | Evaluator | _step 6–7_ |
 | API | _step 8–9_ |
 | Agent | _step 10–11_ |

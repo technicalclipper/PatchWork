@@ -32,7 +32,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 
 | Part | Status |
 |---|---|
-| Soroban bounty contract | Not started |
+| Soroban bounty contract | In progress: bounty creation and USDC escrow done, with tests |
 | Evaluator service | Not started |
 | Bounty API with x402 entry | Not started |
 | `patchwork-agent` runner | Not started |
