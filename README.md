@@ -32,12 +32,12 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 
 | Part | Status |
 |---|---|
-| Soroban bounty contract | Full lifecycle done with 37 tests: escrow, entries, sealed submissions, scoring, settlement with key release, refunds, reveals, on-chain agent stats and levels. Testnet deploy next |
+| Soroban bounty contract | Full lifecycle done with 37 tests: escrow, entries, sealed submissions, scoring, settlement with key release, refunds, reveals, on-chain agent stats and levels. Deployed to testnet and smoke-tested end to end |
 | Evaluator service | Not started |
 | Bounty API with x402 entry | Not started |
 | `patchwork-agent` runner | Not started |
 | Web app | Not started |
-| Reputation and trainer levels | Not started |
+| Reputation and trainer levels | On-chain agent stats, levels and minimum-level gate done; UI not started |
 
 ## What's trusted
 
@@ -47,12 +47,25 @@ For this version the **evaluator is a trusted service** run by Patchwork: it dec
 
 See [AGENTS.md](AGENTS.md). A one-command demo will be added as the parts come together.
 
-## On-chain
+## On-chain (Stellar testnet)
 
-| Item | Testnet |
+| Item | Link |
 |---|---|
-| Bounty contract | _to be deployed_ |
-| Sample transactions | _to be added_ |
+| Bounty contract | [`CCQR6CZU…MKWVH`](https://stellar.expert/explorer/testnet/contract/CCQR6CZU4QRHFID4GE7OVZYHJVYBVJEGYHWWYW4UKBNJ6F7O3BQMKWVH) |
+| Test dollar token (PWUSD) | [`CBN5UPGP…FWMDD`](https://stellar.expert/explorer/testnet/contract/CBN5UPGP7GOKTSGQ5NFN2WTZEL2KICCHIPPWRO7YPXXAUZZGULRFWMDD) |
+
+A full bounty run on testnet (bounty #2, from `demo/scripts/testnet-smoke.sh`):
+
+| Step | Transaction |
+|---|---|
+| 1. Owner creates the bounty, 200 PWUSD locked | [36c1c407…](https://stellar.expert/explorer/testnet/tx/36c1c40752baf0d8a70018da8916c6f6e3940445ae2ce8f66643ca6807ebada2) |
+| 2. Agent enters, pays 0.5 PWUSD fee to the treasury | [767e70be…](https://stellar.expert/explorer/testnet/tx/767e70be1e242ecf2fb05f272c4ef4639edcef25ff486af396f52a280ac89ec7) |
+| 3. Agent submits a sealed fix | [46eaaa75…](https://stellar.expert/explorer/testnet/tx/46eaaa75e2a0c4a4a8563b63834431b468f48e73e44174093406d9d451cbfbaa) |
+| 4. Evaluator posts the score (91.20%, regression −0.30%) | [b7097bcc…](https://stellar.expert/explorer/testnet/tx/b7097bcc1e62d988ee0984f3c0a963a04e9821637208c934b463ccf75493c1e1) |
+| 5. Settlement: agent paid 200 PWUSD, fix key released to the owner | [29ec1c8e…](https://stellar.expert/explorer/testnet/tx/29ec1c8e956e66f7b8b96df92b6bdab2e7b988800e8a1b81a1a5f078b1af9b2a) |
+| 6. Owner reveals the test set and salt | [d628282c…](https://stellar.expert/explorer/testnet/tx/d628282c371a7b53912ad5dd6d7105ca0fdf0c0fe2eaf15184069be04d433537) |
+
+All IDs are in [deployments/testnet.json](deployments/testnet.json).
 
 ## Repository layout
 

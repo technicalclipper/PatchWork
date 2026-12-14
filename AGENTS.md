@@ -35,6 +35,42 @@ stellar keys generate pw-treasury --network testnet --fund
 
 Put the public addresses (`stellar keys address <name>`) in `.env`.
 
+## Testnet deployment
+
+The contract is already deployed; IDs are in [deployments/testnet.json](deployments/testnet.json). To use it from the CLI, add aliases:
+
+```bash
+stellar contract alias add patchwork-bounty --id CCQR6CZU4QRHFID4GE7OVZYHJVYBVJEGYHWWYW4UKBNJ6F7O3BQMKWVH --network testnet
+stellar contract alias add pwusd --id CBN5UPGP7GOKTSGQ5NFN2WTZEL2KICCHIPPWRO7YPXXAUZZGULRFWMDD --network testnet
+```
+
+To deploy your own copy instead:
+
+```bash
+# 1. Test dollar token (PWUSD) and funds
+stellar keys generate pw-usdc-issuer --network testnet --fund
+ISSUER=$(stellar keys address pw-usdc-issuer)
+stellar contract asset deploy --asset "PWUSD:$ISSUER" --source pw-usdc-issuer --network testnet --alias pwusd
+for a in pw-owner pw-agent pw-treasury; do
+  stellar tx new change-trust --source $a --line "PWUSD:$ISSUER" --network testnet
+done
+stellar contract invoke --id pwusd --source pw-usdc-issuer --network testnet -- mint --to $(stellar keys address pw-owner) --amount 100000000000
+stellar contract invoke --id pwusd --source pw-usdc-issuer --network testnet -- mint --to $(stellar keys address pw-agent) --amount 1000000000
+
+# 2. Bounty contract (admin and treasury: pw-treasury, evaluator: pw-evaluator)
+stellar contract build
+stellar contract deploy --wasm target/wasm32v1-none/release/patchwork_bounty.wasm \
+  --source pw-treasury --network testnet --alias patchwork-bounty -- \
+  --admin $(stellar keys address pw-treasury) --evaluator $(stellar keys address pw-evaluator) \
+  --treasury $(stellar keys address pw-treasury) --token $(stellar contract alias show pwusd --network testnet)
+```
+
+Then run the end-to-end smoke test (takes about 6 minutes because it waits for the bounty deadline):
+
+```bash
+bash demo/scripts/testnet-smoke.sh
+```
+
 ## How to run
 
 > To be filled in as each part lands. The final version will have one command that starts the full demo.
@@ -43,6 +79,7 @@ Put the public addresses (`stellar keys address <name>`) in `.env`.
 |---|---|
 | Contract tests | `cargo test -p patchwork-bounty` |
 | Contract build | `stellar contract build` (outputs `target/wasm32v1-none/release/patchwork_bounty.wasm`) |
+| Testnet smoke test | `bash demo/scripts/testnet-smoke.sh` |
 | Evaluator | _step 6–7_ |
 | API | _step 8–9_ |
 | Agent | _step 10–11_ |
