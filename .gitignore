@@ -1,0 +1,53 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Rust / Soroban
+target/
+**/test_snapshots/
+.stellar/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Models, datasets and run output (large files stay out of git)
+/models/
+/checkpoints/
+/runs/
+wandb/
+*.bin
+*.pt
+*.gguf
+# Demo adapters are small and committed on purpose
+!demo/adapters/**
+
+# Local storage and databases
+.data/
+*.sqlite
+*.sqlite3
+*.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
