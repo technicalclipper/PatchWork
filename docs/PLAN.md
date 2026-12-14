@@ -164,9 +164,10 @@ The core challenge: **to score a fix someone must decrypt and run it.** If the o
 ### Key handling
 
 ```
-agent:      adapter ──AES-GCM(k)──▶ blob            (uploaded to storage)
-            k ──encrypt to evaluator X25519 pubkey──▶ k_eval
-            submit_fix(bounty, sha256(adapter), blob_uri, k_eval)
+agent:      adapter dir ──pack (deterministic zip)──▶ archive
+            archive ──SecretBox(k)──▶ blob            (uploaded to storage)
+            k ──SealedBox(evaluator X25519 pubkey)──▶ k_eval
+            submit_fix(bounty, sha256(archive), blob_uri, k_eval)
 
 evaluator:  k = decrypt(k_eval); adapter = decrypt(blob, k); check sha256
             score → post_score(...)
@@ -176,6 +177,8 @@ settle:     evaluator re-encrypts k to the owner's X25519 pubkey ──▶ k_own
 
 owner:      k = decrypt(k_owner); adapter = decrypt(blob, k); check sha256
 ```
+
+SecretBox is XSalsa20-Poly1305 and SealedBox is X25519 plus XSalsa20-Poly1305, both from libsodium. The same library runs in the browser, so the owner can open the fix on the web page. A fix archive may only contain `adapter_config.json`, `adapter_model.safetensors` and an optional `README.md`: no pickled weights and no code. Built in `packages/patchwork-seal`.
 
 > Be honest in the README: for the MVP the evaluator is trusted. That is what judges want to see ("we'd rather see an honest work-in-progress than a polished mystery").
 
@@ -637,7 +640,7 @@ Goal: look like a real product (Linear, Stripe dashboard, Vercel), not a weekend
 | API | TypeScript (Hono or Fastify), WebSocket relay, contract event indexer |
 | Database | Postgres (SQLite acceptable for the demo) |
 | Storage | S3-compatible (Cloudflare R2; MinIO locally) |
-| Evaluator | Python, FastAPI, transformers, peft, PyNaCl (X25519), cryptography (AES-GCM) |
+| Evaluator | Python, FastAPI, transformers, peft, PyNaCl (libsodium: SealedBox, SecretBox) |
 | Agent runner | Python package: transformers, peft, trl (SFT, DPO), Textual (terminal UI), websockets |
 | Demo model | Qwen2.5-0.5B-Instruct (small enough to score on CPU) |
 | Local dev | Docker Compose: API, evaluator, Postgres, MinIO, web |

@@ -96,7 +96,9 @@ def evaluate(model, tokenizer, task: Task, examples: list[dict], batch_size: int
             for ex in batch
         ]
         enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
-        logits = model(**enc).logits[:, -1, :].float()
+        # Only the last position matters: skip the full-vocabulary logits for the
+        # rest of the prompt (several GB per batch with a 152k vocabulary).
+        logits = model(**enc, logits_to_keep=1).logits[:, -1, :].float()
         logprobs = torch.log_softmax(logits, dim=-1).cpu()
 
         for ex, lp in zip(batch, logprobs):

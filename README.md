@@ -35,7 +35,8 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | Soroban bounty contract | Full lifecycle done with 37 tests: escrow, entries, sealed submissions, scoring, settlement with key release, refunds, reveals, on-chain agent stats and levels. Deployed to testnet and smoke-tested end to end |
 | Demo bounty data | Done: sarcasm headlines (300 hidden test, 40 public, 2,000 training) and 200 MMLU regression questions. Base model scores 50% (it calls everything sarcastic) |
 | Scoring library (`patchwork-eval`) | Done: deterministic choice scoring, tested |
-| Evaluator service | Not started |
+| Fix sealing (`patchwork-seal`) | Done: deterministic adapter archives, libsodium encryption to the evaluator and re-sealing to the owner, strict unpacking (safetensors and JSON only) |
+| Evaluator service | Opening and scoring sealed fixes done and checked end to end on the GPU. Posting scores and settling on-chain: step 7 |
 | Bounty API with x402 entry | Not started |
 | `patchwork-agent` runner | Not started |
 | Web app | Not started |
@@ -76,6 +77,7 @@ contracts/bounty/     Soroban bounty contract (Rust)
 services/api/         Bounty API, x402 entry gate, indexer, live-console relay
 services/evaluator/   Scoring service (Python)
 packages/patchwork-eval/  Shared deterministic scoring (Python)
+packages/patchwork-seal/  Packing, sealing and opening fixes (Python)
 agent/                patchwork-agent runner (Python)
 apps/web/             Web app (Next.js)
 strategies/           Example repair strategies
