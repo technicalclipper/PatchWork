@@ -1,0 +1,51 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "device": "cuda:0",
+  "dtype": "float32",
+  "scores": {
+    "hidden_test": {
+      "task": "sarcasm",
+      "total": 300,
+      "correct": 150,
+      "score_bps": 5000,
+      "predicted_sarcastic": 300
+    },
+    "public_examples": {
+      "task": "sarcasm",
+      "total": 40,
+      "correct": 20,
+      "score_bps": 5000,
+      "predicted_sarcastic": 40
+    },
+    "regression": {
+      "task": "mmlu",
+      "total": 200,
+      "correct": 92,
+      "score_bps": 4600
+    }
+  },
+  "public_failures": [
+    "public-0001",
+    "public-0003",
+    "public-0004",
+    "public-0005",
+    "public-0009",
+    "public-0013",
+    "public-0014",
+    "public-0017",
+    "public-0019",
+    "public-0020",
+    "public-0022",
+    "public-0023",
+    "public-0024",
+    "public-0027",
+    "public-0029",
+    "public-0030",
+    "public-0032",
+    "public-0036",
+    "public-0037",
+    "public-0040"
+  ],
+  "seconds": 312.1,
+  "torch": "2.6.0+cu124"
+}

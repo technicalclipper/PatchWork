@@ -80,6 +80,11 @@ bash demo/scripts/testnet-smoke.sh
 | Contract tests | `cargo test -p patchwork-bounty` |
 | Contract build | `stellar contract build` (outputs `target/wasm32v1-none/release/patchwork_bounty.wasm`) |
 | Testnet smoke test | `bash demo/scripts/testnet-smoke.sh` |
+| Python setup | `uv sync --all-packages` (PyTorch for CUDA 12.4; set `HF_HOME=.data/hf` to keep model downloads in the project) |
+| Scoring tests | `uv run pytest packages/patchwork-eval/tests` |
+| Score a model | `uv run patchwork-eval --model Qwen/Qwen2.5-0.5B-Instruct --task sarcasm --data demo/bounty/public_examples.jsonl` |
+| Rebuild demo data | `uv run python demo/scripts/build_demo_data.py` |
+| Demo baseline | `uv run python demo/scripts/run_baseline.py` |
 | Evaluator | _step 6–7_ |
 | API | _step 8–9_ |
 | Agent | _step 10–11_ |

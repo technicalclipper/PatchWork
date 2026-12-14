@@ -1,0 +1,15 @@
+# uv workspace for the Python parts of Patchwork.
+# Members are added as they are built (evaluator in step 6, agent in step 10).
+[tool.uv.workspace]
+members = ["packages/patchwork-eval"]
+
+[tool.uv]
+# PyTorch builds for CUDA 12.4 (matches NVIDIA driver 552 on the dev machine).
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+patchwork-eval = { workspace = true }
