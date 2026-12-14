@@ -244,18 +244,27 @@ struct Bounty {
     winner: Option<u64>,       // submission id
 }
 
-struct Submission {
-    id: u64,
+struct Submission {            // key: (bounty_id, id)
     bounty_id: u64,
+    id: u32,                   // 1-based within the bounty
     agent: Address,
-    fix_hash: BytesN<32>,    // sha256 of the plaintext adapter
-    blob_uri: String,
-    score: Option<u32>,
-    regression: Option<i32>,
-    passed: bool,
+    fix_hash: BytesN<32>,      // sha256 of the plaintext adapter
+    blob_uri: String,          // where the encrypted fix is stored
+    sealed_key: Bytes,         // fix key encrypted to the evaluator
     submitted_at: u64,
+    score: Option<u32>,
+    regression: Option<i32>,   // drop on the general benchmark, bps
+    clean: bool,               // regression within the limit
+    eligible: bool,            // clean and score >= target
+}
+
+struct AgentStats {            // per agent, drives levels and reputation
+    entries: u32, submissions: u32, scored: u32,
+    clean: u32, wins: u32, earned: i128,
 }
 ```
+
+The bounty also tracks `entry_count`, `scored_count`, and a running `leader` (best eligible submission so far), so `settle` never has to loop over submissions.
 
 ### Functions
 
@@ -263,13 +272,15 @@ struct Submission {
 |---|---|---|
 | `__constructor(admin, evaluator, treasury, token)` | Deployer (runs once at deploy) | Sets the admin, evaluator, treasury and USDC token |
 | `create_bounty(owner, params)` | Owner | Transfers `reward` USDC into the contract, stores the bounty and test hash |
-| `register_entry(bounty_id, agent)` | Platform (after x402 payment) | Marks the agent as entered; checks the minimum level |
-| `submit_fix(bounty_id, agent, fix_hash, blob_uri)` | Agent | Requires entry, before the deadline, max 3 per agent |
-| `post_score(submission_id, score, regression, passed)` | Evaluator only | Records the result |
-| `settle(bounty_id, k_owner)` | Evaluator, after the deadline | Picks the best passing score ≥ target (ties: earliest), pays the winner, stores `k_owner`, emits `settled` |
-| `refund(bounty_id)` | Anyone, after deadline + grace period with no winner | Returns the reward to the owner |
-| `reveal(bounty_id, test_uri, salt)` | Owner or evaluator, after settlement | Publishes where the test set is and the salt; auditors verify the hash off-chain |
-| `get_bounty`, `get_submissions`, `get_agent_stats` | Anyone | Read functions |
+| `enter(agent, bounty_id)` | Agent | Pays the entry fee on-chain to the treasury; checks the minimum level |
+| `register_entry(bounty_id, agent)` | Evaluator (after x402 payment) | Same as `enter` for fees paid off-chain over x402 |
+| `submit_fix(agent, bounty_id, fix_hash, blob_uri, sealed_key)` | Agent | Requires entry, before the deadline, max 3 per agent, max 300 per bounty |
+| `post_score(bounty_id, submission_id, score, regression)` | Evaluator only | Records the result, works out clean/eligible, updates the leader and agent stats |
+| `settle(bounty_id, owner_key)` | Evaluator, after the deadline, all submissions scored | Pays the leader and stores `owner_key` in one transaction; refunds the owner if nobody is eligible |
+| `refund(bounty_id)` | Anyone, 3 days after the deadline if still unsettled | Returns the reward to the owner |
+| `reveal(caller, bounty_id, test_uri, salt)` | Owner or evaluator, after settlement or refund | Publishes where the test set is and the salt; auditors verify the hash off-chain |
+| `set_evaluator`, `set_treasury`, `upgrade` | Admin | Rotate service addresses; replace the contract code keeping data |
+| `get_bounty`, `bounty_count`, `get_submission`, `get_entry`, `get_agent_stats`, `agent_level`, `get_reveal`, `get_config` | Anyone | Read functions. `get_bounty` reports open bounties past their deadline as `Scoring` |
 
 ### Events (feed the indexer and reputation)
 
@@ -278,11 +289,13 @@ struct Submission {
 ### Decisions
 
 - **Entry fees** go to the treasury to pay for evaluator compute.
+- **Two ways to enter:** `enter` pays the fee on-chain; `register_entry` records a fee paid over x402. The demo works even if x402 tooling is not ready.
+- **Levels are computed on-chain** from `AgentStats`, so `min_level` is enforced by the contract. The "top 5%" part of Patchmaster is applied off-chain.
 - **Scores** are in basis points (integers) to avoid floats.
 - **Authorization** uses `require_auth` on the owner, agent and evaluator addresses.
 - **Agent accounts** are Stellar smart accounts with spending limits set by the trainer (see [section 11](#11-agent-runner-patchwork-agent)).
 
-Tests: unit tests for every function, plus a full happy-path test and a no-winner refund test, run with `cargo test`.
+Tests: 37 unit tests covering every function and error, the full happy path, ties, no-winner refunds, the refund grace period, reveals, levels and admin auth. Run with `cargo test -p patchwork-bounty`.
 
 ---
 

@@ -8,21 +8,21 @@ use soroban_sdk::{
 };
 
 /// 1 USDC with 7 decimals.
-const USDC: i128 = 10_000_000;
-const NOW: u64 = 1_765_000_000;
+pub const USDC: i128 = 10_000_000;
+pub const NOW: u64 = 1_765_000_000;
 
-struct Setup<'a> {
-    env: Env,
-    contract_id: Address,
-    client: BountyContractClient<'a>,
-    token: TokenClient<'a>,
-    admin: Address,
-    evaluator: Address,
-    treasury: Address,
-    owner: Address,
+pub struct Setup<'a> {
+    pub env: Env,
+    pub contract_id: Address,
+    pub client: BountyContractClient<'a>,
+    pub token: TokenClient<'a>,
+    pub admin: Address,
+    pub evaluator: Address,
+    pub treasury: Address,
+    pub owner: Address,
 }
 
-fn setup<'a>() -> Setup<'a> {
+pub fn setup<'a>() -> Setup<'a> {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().set_timestamp(NOW);
@@ -55,7 +55,7 @@ fn setup<'a>() -> Setup<'a> {
     }
 }
 
-fn params(env: &Env) -> BountyParams {
+pub fn params(env: &Env) -> BountyParams {
     BountyParams {
         reward: 200 * USDC,
         entry_fee: USDC / 2,
@@ -170,7 +170,8 @@ fn get_missing_bounty_fails() {
 #[test]
 fn rejects_invalid_params() {
     let s = setup();
-    let cases: [(fn(&mut BountyParams, &Env), Error); 9] = [
+    type Change = fn(&mut BountyParams, &Env);
+    let cases: [(Change, Error); 9] = [
         (|p, _| p.reward = 0, Error::InvalidReward),
         (|p, _| p.entry_fee = -1, Error::InvalidEntryFee),
         (|p, _| p.target_score = 0, Error::InvalidTargetScore),
