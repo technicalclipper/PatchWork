@@ -1,0 +1,315 @@
+/**
+ * HTTP routes. Everything here is free to call; the x402-gated entry
+ * endpoint and the live-console relay come in step 9.
+ */
+import { Readable } from "node:stream";
+import { StrKey } from "@stellar/stellar-sdk";
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
+import { z } from "zod";
+import { ContractError, type AgentStats, type ChainConfig, type ChainReader, type ChainSubmission } from "./chain.ts";
+import { effectiveStatus, type BountyRow, type Db } from "./db.ts";
+import type { Indexer } from "./indexer.ts";
+import { contentTypeFor, KINDS, Storage, StorageError, UPLOAD_TTL_SECONDS, type KindName } from "./storage.ts";
+
+export const TOKEN_DECIMALS = 7;
+
+export interface AppDeps {
+  db: Db;
+  chain: ChainReader;
+  indexer: Indexer;
+  storage: Storage;
+  settings: {
+    publicUrl: string;
+    webOrigin: string;
+    contractId: string;
+    networkPassphrase: string;
+    rpcUrl: string;
+    evaluatorSealKey: string;
+  };
+}
+
+class HttpError extends Error {
+  readonly status: 400 | 404 | 502;
+  constructor(status: 400 | 404 | 502, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** "12.5" -> 125000000n with 7 decimals. */
+export function parseAmount(value: string, decimals = TOKEN_DECIMALS): bigint {
+  const match = /^(\d{1,30})(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) throw new HttpError(400, `invalid amount: ${value}`);
+  const [, whole = "0", fraction = ""] = match;
+  if (fraction.length > decimals) throw new HttpError(400, `amount has more than ${decimals} decimals`);
+  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(fraction.padEnd(decimals, "0") || "0");
+}
+
+function isAddress(value: string): boolean {
+  return StrKey.isValidEd25519PublicKey(value) || StrKey.isValidContract(value);
+}
+
+const ListQuery = z.object({
+  status: z.enum(["open", "scoring", "settled", "refunded", "all"]).default("open"),
+  type: z.string().max(64).optional(),
+  min_reward: z.string().optional(),
+  owner: z.string().optional(),
+  sort: z.enum(["newest", "reward", "deadline"]).default("newest"),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const ActivityQuery = z.object({
+  bounty: z.coerce.number().int().positive().optional(),
+  account: z.string().optional(),
+  before: z.string().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const UploadRequest = z.object({
+  kind: z.enum(Object.keys(KINDS) as [KindName, ...KindName[]]),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex characters"),
+  size: z.number().int().positive(),
+});
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    throw new HttpError(400, issue ? `${issue.path.join(".") || "request"}: ${issue.message}` : "invalid request");
+  }
+  return result.data;
+}
+
+export function createApp(deps: AppDeps): Hono {
+  const { db, chain, indexer, storage, settings } = deps;
+  const app = new Hono();
+
+  const fileUrl = (uri: string): string | null => {
+    const path = Storage.pathOf(uri);
+    return path === null ? null : `${settings.publicUrl}/files/${path}`;
+  };
+
+  const bountyView = (b: BountyRow, now: number) => ({
+    id: b.id,
+    title: b.title,
+    task: b.task,
+    status: effectiveStatus(b.status, b.deadline, now),
+    owner: b.owner,
+    reward: b.reward,
+    entryFee: b.entryFee,
+    targetScore: b.targetScore,
+    maxRegression: b.maxRegression,
+    minLevel: b.minLevel,
+    deadline: b.deadline,
+    createdAt: b.createdAt,
+    entryCount: b.entryCount,
+    submissionCount: b.submissionCount,
+    scoredCount: b.scoredCount,
+    leader: b.leader,
+    leaderScore: b.leaderScore,
+    winner: b.winner,
+    modelUri: b.modelUri,
+    specUri: b.specUri,
+    specUrl: fileUrl(b.specUri),
+    testHash: b.testHash,
+  });
+
+  const submissionView = (s: ChainSubmission) => ({
+    bountyId: s.bountyId,
+    id: s.id,
+    agent: s.agent,
+    fixHash: s.fixHash,
+    blobUri: s.blobUri,
+    blobUrl: fileUrl(s.blobUri),
+    submittedAt: s.submittedAt,
+    score: s.score,
+    regression: s.regression,
+    clean: s.clean,
+    eligible: s.eligible,
+  });
+
+  let configCache: ChainConfig | null = null;
+  const agentCache = new Map<string, { at: number; stats: AgentStats; level: number }>();
+
+  app.use("*", cors({ origin: settings.webOrigin, allowMethods: ["GET", "POST", "PUT", "OPTIONS"] }));
+
+  app.onError((error, c) => {
+    if (error instanceof HttpError || error instanceof StorageError) {
+      return c.json({ error: error.message }, error.status);
+    }
+    if (error instanceof SyntaxError) return c.json({ error: "request body is not valid JSON" }, 400);
+    console.error(error);
+    return c.json({ error: "internal error" }, 500);
+  });
+
+  app.notFound((c) => c.json({ error: "not found" }, 404));
+
+  // ---- service info -------------------------------------------------------
+
+  app.get("/health", (c) => {
+    const cursor = db.getMeta("events_cursor");
+    return c.json({
+      ok: true,
+      ledger: Number(db.getMeta("ledger_seq") ?? 0),
+      ledgerTime: indexer.ledgerTime(),
+      indexedTo: cursor ? Number(BigInt(cursor.split("-")[0] ?? "0") >> 32n) : null,
+    });
+  });
+
+  app.get("/config", async (c) => {
+    configCache ??= await chain.getConfig();
+    return c.json({
+      networkPassphrase: settings.networkPassphrase,
+      rpcUrl: settings.rpcUrl,
+      contractId: settings.contractId,
+      token: { contractId: configCache.token, decimals: TOKEN_DECIMALS },
+      evaluator: configCache.evaluator,
+      treasury: configCache.treasury,
+      evaluatorSealKey: settings.evaluatorSealKey,
+      uploads: Object.fromEntries(
+        Object.entries(KINDS).map(([name, k]) => [name, { maxBytes: k.maxBytes, public: k.public }]),
+      ),
+    });
+  });
+
+  app.get("/stats", (c) => c.json(db.stats(indexer.ledgerTime())));
+
+  // ---- bounties -----------------------------------------------------------
+
+  app.get("/bounties", (c) => {
+    const q = parse(ListQuery, c.req.query());
+    if (q.owner !== undefined && !isAddress(q.owner)) throw new HttpError(400, "owner is not a Stellar address");
+    const now = indexer.ledgerTime();
+    const { items, total } = db.listBounties(
+      {
+        status: q.status,
+        task: q.type,
+        minReward: q.min_reward === undefined ? undefined : parseAmount(q.min_reward),
+        owner: q.owner,
+        sort: q.sort,
+        limit: q.limit,
+        offset: q.offset,
+      },
+      now,
+    );
+    return c.json({ items: items.map((b) => bountyView(b, now)), total, limit: q.limit, offset: q.offset, now });
+  });
+
+  app.get("/bounties/:id", async (c) => {
+    const id = parse(z.coerce.number().int().positive(), c.req.param("id"));
+    let bounty = db.getBounty(id);
+    if (!bounty) {
+      // Created since the last poll: read it straight from the contract.
+      try {
+        await indexer.refreshBounty(id);
+      } catch (error) {
+        if (error instanceof ContractError && error.code === 1) throw new HttpError(404, `no bounty ${id}`);
+        throw error;
+      }
+      bounty = db.getBounty(id);
+      if (!bounty) throw new HttpError(404, `no bounty ${id}`);
+    }
+    const now = indexer.ledgerTime();
+    return c.json({
+      ...bountyView(bounty, now),
+      ownerPubkey: bounty.ownerPubkey,
+      ownerKey: bounty.ownerKey,
+      spec: bounty.spec,
+      specError: bounty.specError,
+      submissions: db.submissions(id).map(submissionView),
+      entries: db.entries({ bountyId: id }),
+      reveal: revealView(db.reveal(id), fileUrl),
+      events: db.events({ bountyId: id, limit: 100 }),
+      now,
+    });
+  });
+
+  // ---- agents -------------------------------------------------------------
+
+  app.get("/agents/:address", async (c) => {
+    const address = c.req.param("address");
+    if (!isAddress(address)) throw new HttpError(400, "not a Stellar address");
+    let cached = agentCache.get(address);
+    if (!cached || Date.now() - cached.at > 15_000) {
+      const [stats, level] = await Promise.all([chain.getAgentStats(address), chain.agentLevel(address)]);
+      cached = { at: Date.now(), stats, level };
+      if (agentCache.size >= 1000) agentCache.clear();
+      agentCache.set(address, cached);
+    }
+    return c.json({
+      address,
+      level: cached.level,
+      stats: cached.stats,
+      submissions: db.agentSubmissions(address).map(submissionView),
+      entries: db.entries({ agent: address }),
+      events: db.events({ account: address, limit: 100 }),
+    });
+  });
+
+  // ---- activity feed ------------------------------------------------------
+
+  app.get("/activity", (c) => {
+    const q = parse(ActivityQuery, c.req.query());
+    const items = db.events({ bountyId: q.bounty, account: q.account, before: q.before, limit: q.limit });
+    return c.json({ items, next: items.length === q.limit ? (items.at(-1)?.id ?? null) : null });
+  });
+
+  // ---- uploads and files --------------------------------------------------
+
+  app.post("/uploads", async (c) => {
+    const req = parse(UploadRequest, await c.req.json());
+    const path = Storage.pathFor(req.kind, req.sha256);
+    const uri = Storage.uri(path);
+    if (storage.exists(path)) return c.json({ uri, path, exists: true }, 200);
+    const token = storage.grant(req.kind, req.sha256, req.size);
+    return c.json(
+      {
+        uri,
+        path,
+        exists: false,
+        uploadUrl: `${settings.publicUrl}/uploads/${token}`,
+        method: "PUT",
+        maxBytes: req.size,
+        expiresAt: Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS,
+      },
+      201,
+    );
+  });
+
+  app.put("/uploads/:token", async (c) => {
+    const grant = storage.verify(c.req.param("token"));
+    const body = c.req.raw.body;
+    if (!body) throw new HttpError(400, "empty body");
+    const path = await storage.receive(grant, body);
+    return c.json({ uri: Storage.uri(path), path, sha256: grant.sha256, size: grant.size }, 201);
+  });
+
+  app.get("/files/*", (c) => serveFile(c, storage));
+
+  return app;
+}
+
+function revealView(reveal: { testUri: string; salt: string; revealedAt: number } | null, fileUrl: (u: string) => string | null) {
+  return reveal ? { ...reveal, testUrl: fileUrl(reveal.testUri) } : null;
+}
+
+function serveFile(c: Context, storage: Storage): Response {
+  let path: string;
+  try {
+    path = decodeURIComponent(c.req.path.slice("/files/".length));
+  } catch {
+    throw new HttpError(400, "bad path encoding");
+  }
+  const { stream, size } = storage.openPublic(path);
+  const contentAddressed = /\/[0-9a-f]{64}\.[a-z]+$/.test(path);
+  return new Response(Readable.toWeb(stream) as ReadableStream, {
+    headers: {
+      "content-type": contentTypeFor(path),
+      "content-length": String(size),
+      "cache-control": contentAddressed ? "public, max-age=31536000, immutable" : "no-cache",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}

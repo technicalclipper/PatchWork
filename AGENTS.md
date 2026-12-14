@@ -92,7 +92,10 @@ bash demo/scripts/testnet-smoke.sh
 | Evaluator (register, score, settle, reveal, run) | see [services/evaluator/README.md](services/evaluator/README.md) |
 | Evaluator tests | `uv run pytest services/evaluator/tests` |
 | Testnet end-to-end (real evaluator, about 8 min) | `bash demo/scripts/testnet-e2e.sh` |
-| API | _step 8–9_ |
+| Node setup | `npm install` (Node 26 runs the TypeScript directly) |
+| API | `npm run -w services/api seed-demo` once, then `npm run api` (http://localhost:8787). Endpoints in [services/api/README.md](services/api/README.md) |
+| API tests | `npm test -w services/api` and `npm run typecheck` |
+| API live check (API running, about 7 min) | `bash demo/scripts/testnet-indexer-check.sh` |
 | Agent | _step 10–11_ |
 | Web app | _step 12–14_ |
 

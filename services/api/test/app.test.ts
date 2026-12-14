@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, test } from "node:test";
+import type { Hono } from "hono";
+import { createApp, parseAmount } from "../src/app.ts";
+import { Db } from "../src/db.ts";
+import { Indexer } from "../src/indexer.ts";
+import { storageFetcher } from "../src/specs.ts";
+import { Storage } from "../src/storage.ts";
+import { AGENT, FakeChain, NOW, OWNER, bounty, event, submission, tempDir } from "./fakes.ts";
+
+const PUBLIC_URL = "http://api.test";
+
+async function json(app: Hono, path: string, init?: RequestInit): Promise<{ status: number; body: any }> {
+  const response = await app.request(path, init);
+  return { status: response.status, body: await response.json() };
+}
+
+describe("api routes", () => {
+  let chain: FakeChain;
+  let app: Hono;
+  let storage: Storage;
+  let root: string;
+
+  beforeEach(async () => {
+    root = tempDir();
+    mkdirSync(join(root, "specs"), { recursive: true });
+    writeFileSync(join(root, "specs", "1.json"), JSON.stringify({ title: "Sarcasm", task: "sarcasm" }));
+    writeFileSync(join(root, "specs", "2.json"), JSON.stringify({ title: "Maths", task: "math" }));
+
+    chain = new FakeChain();
+    chain.addBounty(bounty(1, { reward: "2000000000" }));
+    chain.addBounty(bounty(2, { reward: "500000000", deadline: NOW - 10, submissionCount: 1 }));
+    chain.addSubmission(submission(2, 1));
+    chain.addBounty(bounty(3, { status: "Settled", winner: 1, ownerKey: "beef", submissionCount: 1, scoredCount: 1 }));
+    chain.addSubmission(submission(3, 1, { score: 9000, regression: 0, clean: true, eligible: true }));
+    chain.log.push(event("bounty_created", 1, OWNER, { reward: "2000000000" }, 50));
+    chain.log.push(event("entry_registered", 1, AGENT, { entry_fee: "5000000", paid_on_chain: true }, 51));
+
+    const db = new Db(":memory:");
+    storage = new Storage(root, randomBytes(32));
+    const indexer = new Indexer(chain, db, storageFetcher(storage));
+    await indexer.updateLedger();
+    await indexer.syncState();
+    await indexer.pollEvents();
+    app = createApp({
+      db,
+      chain,
+      indexer,
+      storage,
+      settings: {
+        publicUrl: PUBLIC_URL,
+        webOrigin: "http://localhost:3000",
+        contractId: "CCONTRACT",
+        networkPassphrase: "Test SDF Network ; September 2015",
+        rpcUrl: "https://rpc.test",
+        evaluatorSealKey: "41".repeat(32),
+      },
+    });
+  });
+
+  test("lists open bounties by default", async () => {
+    const { status, body } = await json(app, "/bounties");
+    assert.equal(status, 200);
+    assert.deepEqual(body.items.map((b: any) => b.id), [1]);
+    assert.equal(body.items[0].title, "Sarcasm");
+    assert.equal(body.items[0].status, "open");
+    assert.equal(body.items[0].specUrl, `${PUBLIC_URL}/files/specs/1.json`);
+  });
+
+  test("filters by status, type and reward", async () => {
+    const ids = async (query: string) => (await json(app, `/bounties?${query}`)).body.items.map((b: any) => b.id);
+    assert.deepEqual(await ids("status=scoring"), [2]);
+    assert.deepEqual(await ids("status=settled"), [3]);
+    assert.deepEqual(await ids("status=all"), [3, 2, 1]);
+    assert.deepEqual(await ids("status=all&sort=reward"), [1, 3, 2]);
+    assert.deepEqual(await ids("status=all&type=math"), [2]);
+    assert.deepEqual(await ids("status=all&min_reward=100"), [3, 1]);
+    assert.deepEqual(await ids("status=all&min_reward=100.0000001"), [1]);
+    assert.deepEqual(await ids("status=all&limit=1&offset=1"), [2]);
+  });
+
+  test("rejects bad queries", async () => {
+    assert.equal((await json(app, "/bounties?status=closed")).status, 400);
+    assert.equal((await json(app, "/bounties?min_reward=-1")).status, 400);
+    assert.equal((await json(app, "/bounties?owner=nobody")).status, 400);
+    assert.equal((await json(app, "/bounties?limit=1000")).status, 400);
+  });
+
+  test("bounty detail includes submissions, entries and events", async () => {
+    const { status, body } = await json(app, "/bounties/1");
+    assert.equal(status, 200);
+    assert.equal(body.spec.title, "Sarcasm");
+    assert.equal(body.entries[0].agent, AGENT);
+    assert.deepEqual(body.events.map((e: any) => e.type), ["entry_registered", "bounty_created"]);
+
+    const settled = (await json(app, "/bounties/3")).body;
+    assert.equal(settled.ownerKey, "beef");
+    assert.equal(settled.submissions[0].score, 9000);
+    assert.equal(settled.submissions[0].blobUrl, `${PUBLIC_URL}/files/fixes/${"ef".repeat(32)}.sealed`);
+    assert.equal("sealedKey" in settled.submissions[0], false);
+  });
+
+  test("a bounty not indexed yet is read from the chain", async () => {
+    chain.addBounty(bounty(4));
+    const { status, body } = await json(app, "/bounties/4");
+    assert.equal(status, 200);
+    assert.equal(body.id, 4);
+  });
+
+  test("unknown bounty is a 404", async () => {
+    assert.equal((await json(app, "/bounties/99")).status, 404);
+    assert.equal((await json(app, "/bounties/abc")).status, 400);
+  });
+
+  test("agent profile", async () => {
+    const { status, body } = await json(app, `/agents/${AGENT}`);
+    assert.equal(status, 200);
+    assert.equal(body.level, 1);
+    assert.equal(body.stats.wins, 1);
+    assert.deepEqual(body.submissions.map((s: any) => `${s.bountyId}/${s.id}`).sort(), ["2/1", "3/1"]);
+    assert.equal((await json(app, "/agents/not-an-address")).status, 400);
+  });
+
+  test("config exposes what agents need to seal and pay", async () => {
+    const { body } = await json(app, "/config");
+    assert.equal(body.evaluatorSealKey, "41".repeat(32));
+    assert.equal(body.token.decimals, 7);
+    assert.equal(body.uploads.test_set.public, false);
+  });
+
+  test("upload round trip", async () => {
+    const data = Buffer.from(JSON.stringify({ title: "New bounty" }));
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    const post = (body: unknown) =>
+      json(app, "/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    const granted = await post({ kind: "spec", sha256, size: data.length });
+    assert.equal(granted.status, 201);
+    assert.equal(granted.body.uri, `patchwork://specs/${sha256}.json`);
+    const uploadPath = new URL(granted.body.uploadUrl).pathname;
+
+    const put = await json(app, uploadPath, { method: "PUT", body: data });
+    assert.equal(put.status, 201);
+
+    const file = await app.request(`/files/specs/${sha256}.json`);
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), data);
+
+    const again = await post({ kind: "spec", sha256, size: data.length });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.exists, true);
+  });
+
+  test("upload refusals", async () => {
+    const post = (body: unknown) =>
+      json(app, "/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal((await post({ kind: "weights.pkl", sha256: "a".repeat(64), size: 1 })).status, 400);
+    assert.equal((await post({ kind: "spec", sha256: "a".repeat(64), size: 10 ** 9 })).status, 413);
+    assert.equal((await json(app, "/uploads/forged.token", { method: "PUT", body: "x" })).status, 403);
+    assert.equal((await json(app, "/uploads", { method: "POST", body: "{not json" })).status, 400);
+  });
+
+  test("hidden test sets and paths outside storage are never served", async () => {
+    mkdirSync(join(root, "test-sets"), { recursive: true });
+    writeFileSync(join(root, "test-sets", "t.sealed"), "secret");
+    assert.equal((await app.request("/files/test-sets/t.sealed")).status, 404);
+    // Encoded dots are either normalised by URL parsing (then refused as private) or rejected.
+    assert.ok([400, 404].includes((await app.request("/files/specs/%2e%2e/test-sets/t.sealed")).status));
+    assert.equal((await app.request("/files/specs%2f..%2ftest-sets%2ft.sealed")).status, 400);
+    assert.equal((await app.request("/files/.tmp/x")).status, 400);
+  });
+
+  test("activity feed pages newest first", async () => {
+    const first = (await json(app, "/activity?limit=1")).body;
+    assert.equal(first.items[0].type, "entry_registered");
+    const second = (await json(app, `/activity?limit=1&before=${first.next}`)).body;
+    assert.equal(second.items[0].type, "bounty_created");
+  });
+});
+
+describe("parseAmount", () => {
+  test("converts decimal token amounts to 7-decimal units", () => {
+    assert.equal(parseAmount("1"), 10_000_000n);
+    assert.equal(parseAmount("0.5"), 5_000_000n);
+    assert.equal(parseAmount("100.0000001"), 1_000_000_001n);
+  });
+
+  test("rejects malformed amounts", () => {
+    for (const bad of ["", "-1", "1e5", "1.", "abc", "0.00000001"]) assert.throws(() => parseAmount(bad));
+  });
+});

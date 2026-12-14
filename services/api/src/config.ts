@@ -1,0 +1,75 @@
+/**
+ * Settings, read from the environment and the repo's .env file.
+ * Every value has a testnet default so `npm run api` works on a fresh clone.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Repo root (services/api/src -> ../../..). */
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+export interface Settings {
+  rpcUrl: string;
+  networkPassphrase: string;
+  contractId: string;
+  /** Any funded account; only used as the source of read-only simulations. */
+  readSource: string;
+  /** X25519 key agents seal fix keys to (hex), shown by GET /config. */
+  evaluatorSealKey: string;
+  port: number;
+  publicUrl: string;
+  webOrigin: string;
+  dbPath: string;
+  storageDir: string;
+  /** HMAC key for upload tokens. Random per process when not set. */
+  uploadSecret: Buffer;
+  pollMs: number;
+}
+
+interface Deployment {
+  rpcUrl?: string;
+  networkPassphrase?: string;
+  contracts?: { bounty?: { id?: string } };
+  accounts?: { evaluator?: string };
+  evaluatorSealKey?: { x25519PublicKey?: string };
+}
+
+function readDeployment(network: string): Deployment {
+  const path = resolve(ROOT, "deployments", `${network}.json`);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Deployment) : {};
+}
+
+/** Turns `file:./x`, `./x` or an absolute path into an absolute path under the repo. */
+function repoPath(value: string): string {
+  const path = value.replace(/^file:/, "");
+  return isAbsolute(path) ? path : resolve(ROOT, path);
+}
+
+export function loadEnvFile(path = resolve(ROOT, ".env")): void {
+  if (existsSync(path)) process.loadEnvFile(path);
+}
+
+export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
+  const deployment = readDeployment(env.STELLAR_NETWORK ?? "testnet");
+  const contractId = env.BOUNTY_CONTRACT_ID ?? deployment.contracts?.bounty?.id;
+  if (!contractId) throw new Error("BOUNTY_CONTRACT_ID is not set");
+  const port = Number(env.API_PORT || new URL(env.API_URL ?? "http://localhost:8787").port || 8787);
+  const secret = env.API_UPLOAD_SECRET;
+  return {
+    rpcUrl: env.STELLAR_RPC_URL ?? deployment.rpcUrl ?? "https://soroban-testnet.stellar.org",
+    networkPassphrase:
+      env.STELLAR_NETWORK_PASSPHRASE ?? deployment.networkPassphrase ?? "Test SDF Network ; September 2015",
+    contractId,
+    readSource: env.EVALUATOR_ADDRESS ?? deployment.accounts?.evaluator ?? "",
+    evaluatorSealKey: env.EVALUATOR_X25519_PUBLIC ?? deployment.evaluatorSealKey?.x25519PublicKey ?? "",
+    port,
+    publicUrl: (env.API_URL ?? `http://localhost:${port}`).replace(/\/$/, ""),
+    webOrigin: env.WEB_URL ?? "http://localhost:3000",
+    dbPath: repoPath(env.DATABASE_URL ?? "./.data/patchwork.sqlite"),
+    storageDir: repoPath(env.STORAGE_DIR ?? "./.data/storage"),
+    uploadSecret: secret ? Buffer.from(secret, "utf8") : randomBytes(32),
+    pollMs: Number(env.INDEXER_POLL_MS ?? 5000),
+  };
+}

@@ -37,7 +37,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | Scoring library (`patchwork-eval`) | Done: deterministic choice scoring, tested |
 | Fix sealing (`patchwork-seal`) | Done: deterministic adapter archives, libsodium encryption to the evaluator and re-sealing to the owner, strict unpacking (safetensors and JSON only) |
 | Evaluator service | Done: checks the hidden test against the on-chain commitment, opens and scores sealed fixes on the GPU, posts scores, settles (re-sealing the winning fix key to the owner) and reveals. Run end to end on testnet |
-| Bounty API with x402 entry | Not started |
+| Bounty API | Bounty listing and detail, agent profiles, activity feed, content-addressed uploads and a contract event indexer done (51 tests, followed a live bounty on testnet). x402 entry and the live-console relay next |
 | `patchwork-agent` runner | Not started |
 | Web app | Not started |
 | Reputation and trainer levels | On-chain agent stats, levels and minimum-level gate done; UI not started |
