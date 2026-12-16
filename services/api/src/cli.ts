@@ -2,18 +2,29 @@
 /**
  * patchwork-api
  *
- *   serve       run the HTTP API and the event indexer (default)
- *   sync        copy contract state and events into the database once, then exit
- *   seed-demo   put the demo bounty's spec and public examples into storage
+ *   serve                       run the HTTP API, the event indexer and the live relay (default)
+ *   sync                        copy contract state and events into the database once, then exit
+ *   seed-demo                   put the demo bounty's spec and public examples into storage
+ *   enter <bounty> [--as id]    pay a bounty's entry fee over x402 as an agent (default pw-agent)
+ *   live-demo [--as id]         publish a few sample console events as an agent
  */
 import { copyFileSync, mkdirSync } from "node:fs";
+import type { Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
+import { x402Facilitator } from "@x402/core/facilitator";
+import { createEd25519Signer } from "@x402/stellar";
+import { ExactStellarScheme } from "@x402/stellar/exact/facilitator";
 import { createApp } from "./app.ts";
-import { RpcChain } from "./chain.ts";
+import { resolveKeypair } from "./auth.ts";
+import { RpcChain, RpcWriter } from "./chain.ts";
+import { enterBounty, openLive } from "./client.ts";
 import { loadEnvFile, loadSettings, ROOT, type Settings } from "./config.ts";
 import { Db } from "./db.ts";
-import { Indexer } from "./indexer.ts";
+import { EntryGate } from "./entry.ts";
+import { describeError, Indexer } from "./indexer.ts";
+import { attachLive, LiveHub } from "./live.ts";
 import { storageFetcher } from "./specs.ts";
 import { Storage } from "./storage.ts";
 
@@ -21,26 +32,75 @@ function log(message: string): void {
   console.log(`${new Date().toISOString()} ${message}`);
 }
 
-function build(settings: Settings) {
+function build(settings: Settings, hub?: () => LiveHub) {
   if (!settings.readSource) throw new Error("EVALUATOR_ADDRESS is not set (any funded account works for reads)");
   const db = new Db(settings.dbPath);
   const chain = new RpcChain(settings.rpcUrl, settings.networkPassphrase, settings.contractId, settings.readSource);
   const storage = new Storage(settings.storageDir, settings.uploadSecret);
-  const indexer = new Indexer(chain, db, storageFetcher(storage), { pollMs: settings.pollMs, log });
+  const indexer = new Indexer(chain, db, storageFetcher(storage), {
+    pollMs: settings.pollMs,
+    log,
+    onEvents: (events) => hub?.().publishChain(events),
+  });
   return { db, chain, storage, indexer };
 }
 
+/** x402 settlement transactions take their expiry from the local clock. */
+async function warnOnClockDrift(chain: RpcChain): Promise<void> {
+  const { closeTime } = await chain.latestLedger();
+  const drift = Math.round(Date.now() / 1000 - closeTime);
+  if (Math.abs(drift) > 60) {
+    log(
+      `WARNING: this computer's clock is ${Math.abs(drift)}s ${drift < 0 ? "behind" : "ahead of"} the network. ` +
+        "x402 payments will be rejected as expired until the clock is synced.",
+    );
+  }
+}
+
+async function buildEntryGate(settings: Settings, chain: RpcChain, db: Db, indexer: Indexer): Promise<EntryGate | undefined> {
+  if (!settings.evaluatorSecret) {
+    log("EVALUATOR_SECRET not set: paid entry (POST /bounties/:id/enter) is off");
+    return undefined;
+  }
+  const keypair = await resolveKeypair(settings.evaluatorSecret);
+  const network = settings.x402Network as `${string}:${string}`;
+  // The API is its own x402 facilitator: the evaluator account submits the
+  // payment and pays its fee, then registers the entry.
+  const facilitator = new x402Facilitator().register(
+    network,
+    new ExactStellarScheme([createEd25519Signer(keypair.secret(), network)], {
+      rpcConfig: { url: settings.rpcUrl, horizonUrl: settings.horizonUrl },
+    }),
+  );
+  log(`paid entry on: x402 ${network}, facilitator ${keypair.publicKey()}`);
+  return new EntryGate({
+    chain,
+    writer: new RpcWriter(chain, keypair),
+    facilitator,
+    network,
+    now: () => indexer.ledgerTime(),
+    record: (payment) => db.recordPayment(payment),
+    log,
+  });
+}
+
 async function runServe(settings: Settings): Promise<void> {
-  const deps = build(settings);
-  const app = createApp({ ...deps, settings });
+  let hub: LiveHub | undefined;
+  const deps = build(settings, () => hub!);
+  hub = new LiveHub(deps.db);
+  await warnOnClockDrift(deps.chain).catch((error: unknown) => log(`could not read ledger time: ${describeError(error)}`));
+  const entry = await buildEntryGate(settings, deps.chain, deps.db, deps.indexer);
+  const app = createApp({ ...deps, entry, settings });
   const controller = new AbortController();
   const indexing = deps.indexer.run(controller.signal);
   const server = serve({ fetch: app.fetch, port: settings.port }, (info) => {
     log(`api listening on http://localhost:${info.port} (contract ${settings.contractId})`);
-  });
+  }) as Server;
+  const closeLive = attachLive(server, hub, log);
   const stop = () => {
     log("shutting down");
     controller.abort();
+    closeLive();
     server.close();
     void indexing.finally(() => deps.db.close());
   };
@@ -72,10 +132,51 @@ function runSeedDemo(settings: Settings): void {
   }
 }
 
+async function runEnter(settings: Settings, args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { as: { type: "string", default: "pw-agent" }, "max-fee": { type: "string", default: "10000000" } },
+  });
+  const bountyId = Number(positionals[0]);
+  if (!Number.isInteger(bountyId) || bountyId < 1) throw new Error("usage: patchwork-api enter <bounty id> [--as identity] [--max-fee units]");
+  const keypair = await resolveKeypair(values.as);
+  log(`entering bounty #${bountyId} as ${keypair.publicKey()}`);
+  const outcome = await enterBounty({
+    apiUrl: settings.publicUrl,
+    bountyId,
+    keypair,
+    network: settings.x402Network,
+    rpcUrl: settings.rpcUrl,
+    maxFee: BigInt(values["max-fee"]),
+  });
+  console.log(JSON.stringify({ status: outcome.status, settlement: outcome.settlement, ...outcome.body }, null, 2));
+  if (outcome.status !== 200) process.exitCode = 1;
+}
+
+async function runLiveDemo(settings: Settings, args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { as: { type: "string", default: "pw-agent" } } });
+  const keypair = await resolveKeypair(values.as);
+  const ws = await openLive(settings.publicUrl, keypair);
+  const run = `r_${Date.now().toString(36)}`;
+  const events = [
+    { type: "think", run, msg: "Sample run: checking the live console relay." },
+    { type: "act", run, msg: "Loaded 40 public examples" },
+    ...[0.25, 0.5, 0.75, 1].map((progress, i) => ({ type: "train", run, epoch: 1, of: 1, progress, loss: [0.9, 0.75, 0.6, 0.45][i] })),
+    { type: "eval", run, set: "public", score: 8250, target: 8000 },
+  ];
+  for (const event of events) {
+    ws.send(JSON.stringify(event));
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  ws.close();
+  log(`published ${events.length} events as ${keypair.publicKey()} (run ${run})`);
+}
+
 async function main(): Promise<void> {
   loadEnvFile();
   const settings = loadSettings();
-  const command = process.argv[2] ?? "serve";
+  const [command = "serve", ...rest] = process.argv.slice(2);
   switch (command) {
     case "serve":
       return runServe(settings);
@@ -83,8 +184,12 @@ async function main(): Promise<void> {
       return runSync(settings);
     case "seed-demo":
       return runSeedDemo(settings);
+    case "enter":
+      return runEnter(settings, rest);
+    case "live-demo":
+      return runLiveDemo(settings, rest);
     default:
-      console.error(`unknown command: ${command}\nusage: patchwork-api [serve|sync|seed-demo]`);
+      console.error(`unknown command: ${command}\nusage: patchwork-api [serve|sync|seed-demo|enter|live-demo]`);
       process.exitCode = 2;
   }
 }

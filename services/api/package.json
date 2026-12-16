@@ -2,7 +2,7 @@
   "name": "@patchwork/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Patchwork bounty API: listing, uploads and the contract event indexer",
+  "description": "Patchwork bounty API: listing, x402 entry, uploads, live console relay and the contract event indexer",
   "type": "module",
   "bin": {
     "patchwork-api": "src/cli.ts"
@@ -12,6 +12,8 @@
     "dev": "node --watch src/cli.ts serve",
     "sync": "node src/cli.ts sync",
     "seed-demo": "node src/cli.ts seed-demo",
+    "enter": "node src/cli.ts enter",
+    "live-demo": "node src/cli.ts live-demo",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc"
   },
@@ -21,11 +23,16 @@
   "dependencies": {
     "@hono/node-server": "^2.1.12",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@x402/core": "^2.34.0",
+    "@x402/fetch": "^2.34.0",
+    "@x402/stellar": "^2.34.0",
     "hono": "^5.0.3",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }
 }

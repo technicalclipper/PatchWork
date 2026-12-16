@@ -92,6 +92,42 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Entry fees paid over x402. entry_tx is NULL if register_entry failed after
+-- payment (shown by GET /payments so it can be fixed by hand).
+CREATE TABLE IF NOT EXISTS x402_payments (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  bounty_id  INTEGER NOT NULL,
+  agent      TEXT NOT NULL,
+  amount     TEXT NOT NULL,
+  payment_tx TEXT NOT NULL,
+  entry_tx   TEXT,
+  error      TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS x402_payments_agent ON x402_payments (agent);
+
+-- Upload grants per signer, for the daily quota.
+CREATE TABLE IF NOT EXISTS upload_grants (
+  address TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  kind    TEXT NOT NULL,
+  size    INTEGER NOT NULL,
+  day     TEXT NOT NULL,
+  PRIMARY KEY (address, sha256)
+);
+CREATE INDEX IF NOT EXISTS upload_grants_day ON upload_grants (address, day);
+
+-- Live console events pushed by agent runners (training history).
+CREATE TABLE IF NOT EXISTS live_events (
+  id    INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent TEXT NOT NULL,
+  run   TEXT,
+  type  TEXT NOT NULL,
+  at    INTEGER NOT NULL,
+  data  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_events_agent ON live_events (agent, id);
 `;
 
 /** Status a client should see: open bounties past the deadline are being scored. */
@@ -127,6 +163,16 @@ export interface EntryRow {
   paidOnChain: boolean;
   txHash: string;
   closedAt: string;
+}
+
+export interface LiveRow {
+  id: number;
+  agent: string;
+  run: string | null;
+  type: string;
+  /** Server receive time, unix milliseconds. */
+  at: number;
+  data: Record<string, unknown>;
 }
 
 export interface BountyFilter {
@@ -436,6 +482,110 @@ export class Db {
         data: JSON.parse(String(r.data)) as Record<string, unknown>,
       }),
     );
+  }
+
+  // ---- x402 payments ------------------------------------------------------
+
+  recordPayment(p: { bountyId: number; agent: string; amount: string; paymentTx: string; entryTx: string | null; error: string | null }): void {
+    this.sql
+      .prepare(
+        `INSERT INTO x402_payments (bounty_id, agent, amount, payment_tx, entry_tx, error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(p.bountyId, p.agent, p.amount, p.paymentTx, p.entryTx, p.error, Math.floor(Date.now() / 1000));
+  }
+
+  payments(filter: { agent?: string; failedOnly?: boolean }): Record<string, unknown>[] {
+    const where: string[] = [];
+    const params: SQLInputValue[] = [];
+    if (filter.agent) {
+      where.push("agent = ?");
+      params.push(filter.agent);
+    }
+    if (filter.failedOnly) where.push("entry_tx IS NULL");
+    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    return (this.sql.prepare(`SELECT * FROM x402_payments ${clause} ORDER BY id DESC LIMIT 200`).all(...params) as Row[]).map(
+      (r) => ({
+        bountyId: Number(r.bounty_id),
+        agent: String(r.agent),
+        amount: String(r.amount),
+        paymentTx: String(r.payment_tx),
+        entryTx: r.entry_tx === null ? null : String(r.entry_tx),
+        error: r.error === null ? null : String(r.error),
+        createdAt: Number(r.created_at),
+      }),
+    );
+  }
+
+  // ---- upload quota ---------------------------------------------------------
+
+  /** Records a grant; returns the signer's total granted bytes for the day including it. */
+  grantUpload(address: string, sha256: string, kind: string, size: number, day: string): number {
+    this.sql
+      .prepare(
+        `INSERT INTO upload_grants (address, sha256, kind, size, day) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (address, sha256) DO NOTHING`,
+      )
+      .run(address, sha256, kind, size, day);
+    return this.uploadedToday(address, day);
+  }
+
+  uploadedToday(address: string, day: string): number {
+    const row = this.sql
+      .prepare("SELECT COALESCE(SUM(size), 0) AS total FROM upload_grants WHERE address = ? AND day = ?")
+      .get(address, day) as { total: number };
+    return Number(row.total);
+  }
+
+  hasUploadGrant(address: string, sha256: string): boolean {
+    return this.sql.prepare("SELECT 1 FROM upload_grants WHERE address = ? AND sha256 = ?").get(address, sha256) !== undefined;
+  }
+
+  // ---- live console history -------------------------------------------------
+
+  insertLive(agent: string, run: string | null, type: string, at: number, data: Record<string, unknown>): number {
+    const result = this.sql
+      .prepare("INSERT INTO live_events (agent, run, type, at, data) VALUES (?, ?, ?, ?, ?)")
+      .run(agent, run, type, at, JSON.stringify(data));
+    return Number(result.lastInsertRowid);
+  }
+
+  /** Oldest first. `before` pages backwards from the newest. */
+  liveEvents(agent: string, filter: { run?: string; before?: number; limit?: number }): LiveRow[] {
+    const where = ["agent = ?"];
+    const params: SQLInputValue[] = [agent];
+    if (filter.run !== undefined) {
+      where.push("run = ?");
+      params.push(filter.run);
+    }
+    if (filter.before !== undefined) {
+      where.push("id < ?");
+      params.push(filter.before);
+    }
+    params.push(filter.limit ?? 200);
+    const rows = this.sql
+      .prepare(`SELECT * FROM live_events WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`)
+      .all(...params) as Row[];
+    return rows.reverse().map((r) => ({
+      id: Number(r.id),
+      agent: String(r.agent),
+      run: r.run === null ? null : String(r.run),
+      type: String(r.type),
+      at: Number(r.at),
+      data: JSON.parse(String(r.data)) as Record<string, unknown>,
+    }));
+  }
+
+  /** One row per run: the training history list. */
+  liveRuns(agent: string): { run: string; events: number; startedAt: number; lastAt: number }[] {
+    return (
+      this.sql
+        .prepare(
+          `SELECT run, COUNT(*) AS events, MIN(at) AS started_at, MAX(at) AS last_at FROM live_events
+           WHERE agent = ? AND run IS NOT NULL GROUP BY run ORDER BY last_at DESC LIMIT 100`,
+        )
+        .all(agent) as Row[]
+    ).map((r) => ({ run: String(r.run), events: Number(r.events), startedAt: Number(r.started_at), lastAt: Number(r.last_at) }));
   }
 
   stats(now: number): { bounties: number; open: number; settled: number; paidOut: string; submissions: number } {

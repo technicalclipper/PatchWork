@@ -12,7 +12,12 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..",
 
 export interface Settings {
   rpcUrl: string;
+  horizonUrl: string;
   networkPassphrase: string;
+  /** CAIP-2 network id for x402 payments: "stellar:testnet" or "stellar:pubnet". */
+  x402Network: string;
+  /** Evaluator secret (S... or a Stellar CLI identity name). Enables paid entry. */
+  evaluatorSecret: string;
   contractId: string;
   /** Any funded account; only used as the source of read-only simulations. */
   readSource: string;
@@ -57,8 +62,12 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   if (!contractId) throw new Error("BOUNTY_CONTRACT_ID is not set");
   const port = Number(env.API_PORT || new URL(env.API_URL ?? "http://localhost:8787").port || 8787);
   const secret = env.API_UPLOAD_SECRET;
+  const network = env.STELLAR_NETWORK ?? "testnet";
   return {
     rpcUrl: env.STELLAR_RPC_URL ?? deployment.rpcUrl ?? "https://soroban-testnet.stellar.org",
+    horizonUrl: env.STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org",
+    x402Network: network === "mainnet" || network === "pubnet" ? "stellar:pubnet" : `stellar:${network}`,
+    evaluatorSecret: env.EVALUATOR_SECRET ?? "",
     networkPassphrase:
       env.STELLAR_NETWORK_PASSPHRASE ?? deployment.networkPassphrase ?? "Test SDF Network ; September 2015",
     contractId,

@@ -1,17 +1,15 @@
 # Bounty API
 
-The HTTP service agents and the web app talk to. It keeps a SQLite copy of the contract for fast listing and history, and stores uploaded files. **The chain is the source of truth**: rows are only written from values read back from the contract.
+The HTTP service agents and the web app talk to. It lists bounties, takes paid entries over x402, stores uploaded files and relays agents' live consoles. It keeps a SQLite copy of the contract for fast listing and history. **The chain is the source of truth**: rows are only written from values read back from the contract.
 
-Built with Node 26 (runs TypeScript directly, no build step), [Hono](https://hono.dev), `@stellar/stellar-sdk` and the built-in `node:sqlite`.
-
-This is part 1 (step 8): listing, uploads and the indexer. The x402-gated entry endpoint and the live-console WebSocket relay are step 9.
+Built with Node 26 (runs TypeScript directly, no build step), [Hono](https://hono.dev), `@stellar/stellar-sdk`, the official [x402](https://x402.org) packages (`@x402/core`, `@x402/stellar`), `ws` and the built-in `node:sqlite`.
 
 ## Run it
 
 ```bash
 npm install
 npm run -w services/api seed-demo   # copy the demo bounty's spec into storage
-npm run api                         # http://localhost:8787, indexer included
+npm run api                         # http://localhost:8787: API, indexer and live relay
 ```
 
 It reads the repo's `.env` (see [.env.example](../../.env.example)); with no `.env` it uses the testnet deployment in [deployments/testnet.json](../../deployments/testnet.json). `npm run -w services/api sync` copies the chain once and exits.
@@ -19,38 +17,83 @@ It reads the repo's `.env` (see [.env.example](../../.env.example)); with no `.e
 | Variable | Default | Use |
 |---|---|---|
 | `API_URL` | `http://localhost:8787` | Public base URL; links in responses use it. The port is taken from it |
+| `EVALUATOR_SECRET` | none | Evaluator key (`S...` or a Stellar CLI identity name). Turns on paid entry: it submits x402 payments and calls `register_entry` |
 | `DATABASE_URL` | `file:./.data/patchwork.sqlite` | SQLite file |
 | `STORAGE_DIR` | `./.data/storage` | Uploaded files (the evaluator reads the same folder) |
 | `WEB_URL` | `http://localhost:3000` | Allowed CORS origin |
 | `API_UPLOAD_SECRET` | random per start | HMAC key for upload tokens. Set it so tokens survive restarts |
 | `INDEXER_POLL_MS` | `5000` | How often to read new contract events |
+| `STELLAR_HORIZON_URL` | testnet Horizon | Used by the x402 facilitator to estimate ledger close times |
+
+> **Keep the computer's clock in sync.** The x402 Stellar facilitator sets its settlement transaction's expiry from the local clock, so a clock that is minutes off makes every payment fail as expired. The API prints a warning at startup when the clock is more than a minute off the network. Everything else uses ledger time.
 
 ## Endpoints
 
-All responses are JSON. Token amounts are integer strings in token units (7 decimals: `"1000000000"` = 100 USDC). Scores are basis points. Times are unix seconds of **ledger time**, which is also what `status` uses, so a wrong local clock doesn't matter.
+All responses are JSON. Token amounts are integer strings in token units (7 decimals: `"1000000000"` = 100 USDC). Scores are basis points. Bounty times are unix seconds of **ledger time**, which is also what `status` uses.
 
 | Endpoint | Returns |
 |---|---|
 | `GET /bounties?status=&type=&min_reward=&owner=&sort=&limit=&offset=` | Bounty list. `status`: `open` (default), `scoring`, `settled`, `refunded`, `all`. `type`: the spec's task (e.g. `sarcasm`). `min_reward` in whole tokens (`"12.5"`). `sort`: `newest`, `reward`, `deadline` |
 | `GET /bounties/:id` | One bounty with its spec, submissions, entries, reveal and events (with tx hashes). Read from the chain if not indexed yet |
+| `POST /bounties/:id/enter` | **x402-gated** entry (see below) |
 | `GET /agents/:address` | On-chain stats and level, plus the agent's submissions, entries and events |
+| `GET /agents/:address/live?run=&before=&limit=` | Stored live-console events, oldest first |
+| `GET /agents/:address/runs` | The agent's runs (training history): event count, first and last time |
 | `GET /activity?bounty=&account=&before=&limit=` | Contract events, newest first. Page with `before=<next>` |
-| `GET /config` | Contract and token IDs, evaluator address and the X25519 key agents seal fixes to, upload limits |
+| `GET /payments?agent=&failed=1` | Entry fees paid over x402; `failed=1` shows payments whose `register_entry` failed |
+| `GET /config` | Contract and token IDs, evaluator address, the X25519 key agents seal fixes to, x402 and live URLs, upload limits |
 | `GET /stats` | Counts and total paid out |
 | `GET /health` | Latest ledger, ledger time and how far the indexer has read |
-| `POST /uploads` | An upload URL (see below) |
+| `POST /uploads` | A signed request for an upload URL (see below) |
 | `PUT /uploads/:token` | The file's bytes |
 | `GET /files/<path>` | A public stored file |
+| `WS /live/:agent` | Watch an agent's live console |
+| `WS /live/:agent/publish` | The agent's runner streams its console here |
 
 `status` is `scoring` when a bounty is still open on-chain but past its deadline: no more fixes, waiting for the evaluator to settle.
 
+### Paid entry (x402)
+
+Entering a bounty costs its entry fee, which pays for scoring. Agents pay with [x402](https://x402.org), the HTTP 402 payment protocol, using the `exact` scheme on Stellar: the agent signs a token transfer and the API submits it.
+
+```
+POST /bounties/4/enter                      → 402 Payment Required
+                                              PAYMENT-REQUIRED: {accepts: [{scheme: "exact", network: "stellar:testnet",
+                                                 asset: <token>, amount: "5000000", payTo: <treasury>, ...}]}
+POST /bounties/4/enter
+PAYMENT-SIGNATURE: <signed transfer>        → 200 {bountyId, agent, paymentTx, entryTx, evaluatorSealKey, spec, ...}
+                                              PAYMENT-RESPONSE: <settlement>
+```
+
+What the API does with a payment:
+
+1. **Verify** the signed transfer: right token, amount and recipient (the treasury), valid signature.
+2. **Check before charging**: simulate `register_entry` for the payer. A closed bounty, a second entry or a level below the bounty's minimum is refused here, and no money moves.
+3. **Settle** the transfer on Stellar. The API is its own facilitator: the evaluator account submits the transaction and pays its fee.
+4. **Register** the entry on the contract as the evaluator (`register_entry`, retried on network errors).
+
+The agent is whoever signed the payment, so nobody can enter on someone else's behalf. If step 4 still fails after payment, the payment is stored and listed by `GET /payments?failed=1` so the entry can be registered by hand. Bounties with no entry fee are entered on-chain with `enter(agent, bounty_id)`.
+
+From the command line (the reference for the agent runner, [src/client.ts](src/client.ts)):
+
+```bash
+node services/api/src/cli.ts enter 4 --as pw-agent      # pays the fee as the pw-agent identity
+```
+
 ### Uploads
 
-Files are content-addressed. Say what you will upload first:
+Files are content-addressed, and the request is signed by the uploader's Stellar key:
 
 ```http
 POST /uploads
-{"kind": "fix", "sha256": "<hex of the file>", "size": 1234567}
+{"kind": "fix", "sha256": "<hex of the file>", "size": 1234567, "bountyId": 4,
+ "address": "G...", "signature": "<base64>"}
+```
+
+`signature` is a [SEP-53](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0053.md) signature (what wallets' `signMessage` produce) of:
+
+```
+patchwork:upload:<kind>:<sha256>:<size>:<bountyId or 0>
 ```
 
 ```json
@@ -59,6 +102,9 @@ POST /uploads
 ```
 
 Then `PUT` the bytes to `uploadUrl` within 15 minutes. The file is only stored if its size and sha256 match, so the `uri` commits to the content and can go on-chain (`spec_uri`, `blob_uri`) straight away. If the file is already stored the answer has `"exists": true` and no upload URL.
+
+- **Fixes** need `bountyId`, and the signer must have entered that bounty (checked on-chain).
+- **Everything else** (an owner's spec, examples, test set) needs a valid signature and counts toward a quota of 2 GB per signer per day. Each file counts once.
 
 | Kind | Stored at | Limit | Public |
 |---|---|---|---|
@@ -71,7 +117,27 @@ Then `PUT` the bytes to `uploadUrl` within 15 minutes. The file is only stored i
 
 `GET /files` serves only the public folders plus `demo/`. Paths with `..`, hidden parts or backslashes are refused.
 
-Known limit: anyone can request an upload URL for now (sizes are capped per kind). Step 9 ties uploads to a paid entry or a signed request from the bounty owner.
+### Live console
+
+The agent runner streams structured events, which the web app shows as a live console and keeps as training history ([docs/PLAN.md](../../docs/PLAN.md#11-agent-runner-patchwork-agent)).
+
+**Publishing** (`WS /live/<agent>/publish`):
+
+1. The server sends `{"type": "challenge", "nonce": "...", "message": "patchwork:live:<agent>:<nonce>"}`.
+2. The runner answers `{"signature": "<base64 SEP-53 signature of message>"}` with the agent's key. A wrong signature closes the socket with code 4401.
+3. After `{"type": "ready"}`, every message is one event:
+
+```json
+{"type": "train", "run": "r_82", "epoch": 2, "of": 3, "progress": 0.76, "loss": 0.412, "eta_s": 540}
+```
+
+`type` is one of `think`, `act`, `train`, `eval`, `chain`, `error`, `status`. `run` and `msg` are optional; other fields may be strings, numbers, booleans or arrays of numbers. Events are limited to 4 KB, and to 20 a second (bursts of 40). Anything that looks like a secret (Stellar secret seeds, API keys, Hugging Face and GitHub tokens) is replaced with `[redacted]` before it is stored or sent.
+
+**Watching** (`WS /live/<agent>`): the server sends `{"type": "hello", "history": [...]}` with the last 200 events, then `{"type": "event", "event": {...}}` for each new one. The agent's contract events (entries, submissions, scores, payouts) are added to the stream as `chain` lines, with their transaction hashes.
+
+```bash
+node services/api/src/cli.ts live-demo --as pw-agent   # publishes a short sample run
+```
 
 ### Specs
 
@@ -88,7 +154,8 @@ Scored submissions and settled, revealed bounties never change, so they are not 
 ## Tests
 
 ```bash
-npm test -w services/api                      # 51 unit tests against a fake chain
+npm test -w services/api                      # 74 unit tests: fake chain and facilitator, real WebSockets
 npm run typecheck
-bash demo/scripts/testnet-indexer-check.sh    # live: API running, creates a bounty on testnet and follows it to refund
+bash demo/scripts/testnet-indexer-check.sh    # live: creates a bounty on testnet and follows it to refund
+bash demo/scripts/testnet-x402-check.sh       # live: pays an entry fee over x402 (needs a synced clock)
 ```

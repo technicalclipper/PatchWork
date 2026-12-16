@@ -134,8 +134,11 @@ export class FakeChain implements ChainReader {
     return 1;
   }
 
-  async getEntry(): Promise<number | null> {
-    return null;
+  /** "bounty/agent" -> submissions used. */
+  entries = new Map<string, number>();
+
+  async getEntry(bountyId: number, agent: string): Promise<number | null> {
+    return this.entries.get(`${bountyId}/${agent}`) ?? null;
   }
 
   async getConfig(): Promise<ChainConfig> {

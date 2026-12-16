@@ -96,6 +96,8 @@ bash demo/scripts/testnet-smoke.sh
 | API | `npm run -w services/api seed-demo` once, then `npm run api` (http://localhost:8787). Endpoints in [services/api/README.md](services/api/README.md) |
 | API tests | `npm test -w services/api` and `npm run typecheck` |
 | API live check (API running, about 7 min) | `bash demo/scripts/testnet-indexer-check.sh` |
+| Pay an entry fee over x402 | `node services/api/src/cli.ts enter <bounty> --as pw-agent` (needs `EVALUATOR_SECRET` on the API and a synced clock). Live check: `bash demo/scripts/testnet-x402-check.sh` |
+| Sample live-console run | `node services/api/src/cli.ts live-demo --as pw-agent`, then watch `ws://localhost:8787/live/<agent>` |
 | Agent | _step 10–11_ |
 | Web app | _step 12–14_ |
 

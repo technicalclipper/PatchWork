@@ -3,15 +3,30 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
+import { Keypair } from "@stellar/stellar-sdk";
 import type { Hono } from "hono";
 import { createApp, parseAmount } from "../src/app.ts";
+import { signMessage, uploadMessage } from "../src/auth.ts";
 import { Db } from "../src/db.ts";
 import { Indexer } from "../src/indexer.ts";
+import { LiveHub } from "../src/live.ts";
 import { storageFetcher } from "../src/specs.ts";
 import { Storage } from "../src/storage.ts";
 import { AGENT, FakeChain, NOW, OWNER, bounty, event, submission, tempDir } from "./fakes.ts";
 
 const PUBLIC_URL = "http://api.test";
+
+const SIGNER = Keypair.random();
+
+/** A signed POST /uploads, as an owner or agent client sends it. */
+function upload(app: Hono, req: { kind: string; sha256: string; size: number; bountyId?: number }, signer = SIGNER) {
+  const signature = signMessage(signer, uploadMessage(req.kind, req.sha256, req.size, req.bountyId ?? null));
+  return json(app, "/uploads", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...req, address: signer.publicKey(), signature }),
+  });
+}
 
 async function json(app: Hono, path: string, init?: RequestInit): Promise<{ status: number; body: any }> {
   const response = await app.request(path, init);
@@ -23,6 +38,7 @@ describe("api routes", () => {
   let app: Hono;
   let storage: Storage;
   let root: string;
+  let hub: LiveHub;
 
   beforeEach(async () => {
     root = tempDir();
@@ -40,6 +56,7 @@ describe("api routes", () => {
     chain.log.push(event("entry_registered", 1, AGENT, { entry_fee: "5000000", paid_on_chain: true }, 51));
 
     const db = new Db(":memory:");
+    hub = new LiveHub(db);
     storage = new Storage(root, randomBytes(32));
     const indexer = new Indexer(chain, db, storageFetcher(storage));
     await indexer.updateLedger();
@@ -57,6 +74,7 @@ describe("api routes", () => {
         networkPassphrase: "Test SDF Network ; September 2015",
         rpcUrl: "https://rpc.test",
         evaluatorSealKey: "41".repeat(32),
+        x402Network: "stellar:testnet",
       },
     });
   });
@@ -134,10 +152,8 @@ describe("api routes", () => {
   test("upload round trip", async () => {
     const data = Buffer.from(JSON.stringify({ title: "New bounty" }));
     const sha256 = createHash("sha256").update(data).digest("hex");
-    const post = (body: unknown) =>
-      json(app, "/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-    const granted = await post({ kind: "spec", sha256, size: data.length });
+    const granted = await upload(app, { kind: "spec", sha256, size: data.length });
     assert.equal(granted.status, 201);
     assert.equal(granted.body.uri, `patchwork://specs/${sha256}.json`);
     const uploadPath = new URL(granted.body.uploadUrl).pathname;
@@ -150,18 +166,65 @@ describe("api routes", () => {
     assert.equal(file.headers.get("cache-control"), "public, max-age=31536000, immutable");
     assert.deepEqual(Buffer.from(await file.arrayBuffer()), data);
 
-    const again = await post({ kind: "spec", sha256, size: data.length });
+    const again = await upload(app, { kind: "spec", sha256, size: data.length });
     assert.equal(again.status, 200);
     assert.equal(again.body.exists, true);
   });
 
-  test("upload refusals", async () => {
+  test("upload requests must be signed by the address they name", async () => {
+    const base = { kind: "spec", sha256: "a".repeat(64), size: 10 };
+    const message = uploadMessage("spec", "a".repeat(64), 10, null);
+    const other = Keypair.random();
     const post = (body: unknown) =>
       json(app, "/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    assert.equal((await post({ kind: "weights.pkl", sha256: "a".repeat(64), size: 1 })).status, 400);
-    assert.equal((await post({ kind: "spec", sha256: "a".repeat(64), size: 10 ** 9 })).status, 413);
+    assert.equal((await post({ ...base, address: SIGNER.publicKey(), signature: signMessage(other, message) })).status, 401);
+    assert.equal((await post({ ...base, address: SIGNER.publicKey(), signature: signMessage(SIGNER, `${message}x`) })).status, 401);
+    assert.equal((await post({ ...base, address: SIGNER.publicKey(), signature: "bm90IGEgc2ln" })).status, 401);
+    assert.equal((await post(base)).status, 400);
+  });
+
+  test("only agents who entered may upload a fix", async () => {
+    const fix = { kind: "fix", sha256: "b".repeat(64), size: 100 };
+    assert.equal((await upload(app, fix)).status, 400, "bountyId required");
+    assert.equal((await upload(app, { ...fix, bountyId: 1 })).status, 403);
+    chain.entries.set(`1/${SIGNER.publicKey()}`, 0);
+    assert.equal((await upload(app, { ...fix, bountyId: 1 })).status, 201);
+  });
+
+  test("daily upload quota per signer, each file counted once", async () => {
+    const big = 400 * 1024 * 1024;
+    for (let i = 0; i < 5; i++) {
+      const res = await upload(app, { kind: "adapter", sha256: String(i).repeat(64), size: big });
+      assert.equal(res.status, 201, `upload ${i}`);
+    }
+    // Asking again for a file already granted does not count twice.
+    assert.equal((await upload(app, { kind: "adapter", sha256: "0".repeat(64), size: big })).status, 201);
+    assert.equal((await upload(app, { kind: "adapter", sha256: "9".repeat(64), size: big })).status, 429);
+    // Another signer has their own quota.
+    assert.equal((await upload(app, { kind: "adapter", sha256: "9".repeat(64), size: big }, Keypair.random())).status, 201);
+  });
+
+  test("upload refusals", async () => {
+    assert.equal((await upload(app, { kind: "weights.pkl", sha256: "a".repeat(64), size: 1 })).status, 400);
+    assert.equal((await upload(app, { kind: "spec", sha256: "a".repeat(64), size: 10 ** 9 })).status, 413);
     assert.equal((await json(app, "/uploads/forged.token", { method: "PUT", body: "x" })).status, 403);
     assert.equal((await json(app, "/uploads", { method: "POST", body: "{not json" })).status, 400);
+  });
+
+  test("paid entry is off without an evaluator key", async () => {
+    const res = await json(app, "/bounties/1/enter", { method: "POST" });
+    assert.equal(res.status, 503);
+  });
+
+  test("live console history and runs", async () => {
+    hub.publish(AGENT, { type: "think", run: "r1", msg: "hello" });
+    hub.publish(AGENT, { type: "train", run: "r1", progress: 0.5, loss: 0.4 });
+    hub.publish(AGENT, { type: "eval", run: "r2", score: 8000 });
+    const live = (await json(app, `/agents/${AGENT}/live?run=r1`)).body;
+    assert.deepEqual(live.items.map((e: any) => e.type), ["think", "train"]);
+    assert.equal(live.items[1].data.loss, 0.4);
+    const runs = (await json(app, `/agents/${AGENT}/runs`)).body;
+    assert.deepEqual(runs.items.map((r: any) => r.run).sort(), ["r1", "r2"]);
   });
 
   test("hidden test sets and paths outside storage are never served", async () => {

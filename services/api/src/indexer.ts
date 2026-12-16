@@ -25,6 +25,8 @@ export interface IndexerOptions {
   pollMs?: number;
   resyncMs?: number;
   log?: (message: string) => void;
+  /** Called with each batch of new events (the live console relay listens here). */
+  onEvents?: (events: ContractEvent[]) => void;
 }
 
 /** Ledger sequence inside an RPC paging cursor (a TOID: ledger << 32 | ...). */
@@ -45,6 +47,7 @@ export class Indexer {
   private readonly pollMs: number;
   private readonly resyncMs: number;
   private readonly log: (message: string) => void;
+  private readonly onEvents: (events: ContractEvent[]) => void;
   private lastResync = 0;
 
   constructor(chain: ChainReader, db: Db, fetchSpec: SpecFetcher, options: IndexerOptions = {}) {
@@ -54,6 +57,7 @@ export class Indexer {
     this.pollMs = options.pollMs ?? 5000;
     this.resyncMs = options.resyncMs ?? 60_000;
     this.log = options.log ?? (() => {});
+    this.onEvents = options.onEvents ?? (() => {});
   }
 
   /** Network time in unix seconds (the local clock can be off; deadlines use ledger time). */
@@ -172,14 +176,22 @@ export class Indexer {
         }
         const events = await this.tick();
         for (const e of events) this.log(`event ${e.type} bounty=${e.bountyId} tx=${e.txHash.slice(0, 12)}`);
+        if (events.length) this.onEvents(events);
         delay = this.pollMs;
       } catch (error) {
-        this.log(`indexer error: ${(error as Error).message}`);
+        this.log(`indexer error: ${describeError(error)}`);
         delay = Math.min(delay * 2, 60_000);
       }
       await sleep(delay, signal);
     }
   }
+}
+
+/** Error message plus its cause: fetch reports only "fetch failed" without it. */
+export function describeError(error: unknown): string {
+  const e = error as Error & { cause?: unknown };
+  const cause = e?.cause as (Error & { code?: string }) | undefined;
+  return cause ? `${e.message} (${cause.code ?? cause.message ?? String(cause)})` : String(e?.message ?? error);
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

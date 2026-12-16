@@ -11,6 +11,7 @@ import {
   Address,
   BASE_FEE,
   Contract,
+  Keypair,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -261,8 +262,8 @@ export function contractErrorCode(message: string): number | null {
 export class RpcChain implements ChainReader {
   readonly server: rpc.Server;
   readonly contractId: string;
+  readonly networkPassphrase: string;
   private readonly contract: Contract;
-  private readonly networkPassphrase: string;
   private readonly readSource: string;
 
   constructor(rpcUrl: string, networkPassphrase: string, contractId: string, readSource: string) {
@@ -273,12 +274,17 @@ export class RpcChain implements ChainReader {
     this.readSource = readSource;
   }
 
-  private async read(method: string, ...args: xdr.ScVal[]): Promise<unknown> {
-    const tx = new TransactionBuilder(new Account(this.readSource, "0"), {
+  operation(method: string, ...args: xdr.ScVal[]): xdr.Operation {
+    return this.contract.call(method, ...args);
+  }
+
+  /** Simulates a call as `source`; throws ContractError for contract failures. */
+  async simulate(source: string, method: string, ...args: xdr.ScVal[]): Promise<unknown> {
+    const tx = new TransactionBuilder(new Account(source, "0"), {
       fee: BASE_FEE,
       networkPassphrase: this.networkPassphrase,
     })
-      .addOperation(this.contract.call(method, ...args))
+      .addOperation(this.operation(method, ...args))
       .setTimeout(0)
       .build();
     const sim = await this.server.simulateTransaction(tx);
@@ -289,6 +295,10 @@ export class RpcChain implements ChainReader {
     }
     if (!sim.result) throw new Error(`${method} returned nothing`);
     return scValToNative(sim.result.retval);
+  }
+
+  private read(method: string, ...args: xdr.ScVal[]): Promise<unknown> {
+    return this.simulate(this.readSource, method, ...args);
   }
 
   async bountyCount(): Promise<number> {
@@ -366,6 +376,73 @@ export class RpcChain implements ChainReader {
       cursor: response.cursor,
       latestLedger: response.latestLedger,
     };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Writes, signed by the evaluator
+// ---------------------------------------------------------------------------
+
+/** The evaluator's contract calls the API makes (paid x402 entries). */
+export interface ChainWriter {
+  readonly address: string;
+  /** Throws ContractError if `register_entry` would fail now. */
+  checkRegisterEntry(bountyId: number, agent: string): Promise<void>;
+  /** Returns the transaction hash. */
+  registerEntry(bountyId: number, agent: string): Promise<string>;
+}
+
+/** How long a signed transaction stays valid, in seconds of ledger time. */
+export const TX_TIMEOUT = 120;
+
+export class RpcWriter implements ChainWriter {
+  readonly address: string;
+  private readonly chain: RpcChain;
+  private readonly keypair: Keypair;
+
+  constructor(chain: RpcChain, keypair: Keypair) {
+    this.chain = chain;
+    this.keypair = keypair;
+    this.address = keypair.publicKey();
+  }
+
+  async checkRegisterEntry(bountyId: number, agent: string): Promise<void> {
+    await this.chain.simulate(this.address, "register_entry", u64(bountyId), addr(agent));
+  }
+
+  registerEntry(bountyId: number, agent: string): Promise<string> {
+    return this.write("register_entry", u64(bountyId), addr(agent));
+  }
+
+  private async write(method: string, ...args: xdr.ScVal[]): Promise<string> {
+    const { server, networkPassphrase } = this.chain;
+    const [account, ledger] = await Promise.all([server.getAccount(this.address), this.chain.latestLedger()]);
+    // Expiry from ledger time: the local clock may be off.
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase,
+      timebounds: { minTime: 0, maxTime: ledger.closeTime + TX_TIMEOUT },
+    })
+      .addOperation(this.chain.operation(method, ...args))
+      .build();
+    let prepared;
+    try {
+      prepared = await server.prepareTransaction(tx);
+    } catch (error) {
+      const code = contractErrorCode(String((error as Error).message ?? error));
+      if (code !== null) throw new ContractError(code);
+      throw error;
+    }
+    prepared.sign(this.keypair);
+    const sent = await server.sendTransaction(prepared);
+    if (sent.status !== "PENDING") {
+      throw new Error(`${method}: send returned ${sent.status} ${sent.errorResult?.result.type ?? ""}`);
+    }
+    const result = await server.pollTransaction(sent.hash, { attempts: 60 });
+    if (result.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+      throw new Error(`${method}: transaction ${sent.hash} ended ${result.status}`);
+    }
+    return sent.hash;
   }
 }
 

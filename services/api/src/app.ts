@@ -1,14 +1,17 @@
 /**
- * HTTP routes. Everything here is free to call; the x402-gated entry
- * endpoint and the live-console relay come in step 9.
+ * HTTP routes. Reads are free; entering a bounty is paid over x402
+ * (see entry.ts); uploads need a signed request. The live-console
+ * WebSocket is in live.ts.
  */
 import { Readable } from "node:stream";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { uploadMessage, verifySigned } from "./auth.ts";
 import { ContractError, type AgentStats, type ChainConfig, type ChainReader, type ChainSubmission } from "./chain.ts";
 import { effectiveStatus, type BountyRow, type Db } from "./db.ts";
+import type { EntryGate } from "./entry.ts";
 import type { Indexer } from "./indexer.ts";
 import { contentTypeFor, KINDS, Storage, StorageError, UPLOAD_TTL_SECONDS, type KindName } from "./storage.ts";
 
@@ -19,6 +22,8 @@ export interface AppDeps {
   chain: ChainReader;
   indexer: Indexer;
   storage: Storage;
+  /** Missing when no evaluator key is configured: paid entry is then switched off. */
+  entry?: EntryGate | undefined;
   settings: {
     publicUrl: string;
     webOrigin: string;
@@ -26,12 +31,19 @@ export interface AppDeps {
     networkPassphrase: string;
     rpcUrl: string;
     evaluatorSealKey: string;
+    /** CAIP-2 id used for x402 payments, e.g. "stellar:testnet". */
+    x402Network: string;
   };
 }
 
+/** Bytes each signer may be granted per UTC day (each file counted once). */
+export const DAILY_UPLOAD_QUOTA = 2 * 1024 * 1024 * 1024;
+
+type ErrorStatus = 400 | 401 | 403 | 404 | 429 | 502 | 503;
+
 class HttpError extends Error {
-  readonly status: 400 | 404 | 502;
-  constructor(status: 400 | 404 | 502, message: string) {
+  readonly status: ErrorStatus;
+  constructor(status: ErrorStatus, message: string) {
     super(message);
     this.status = status;
   }
@@ -71,6 +83,18 @@ const UploadRequest = z.object({
   kind: z.enum(Object.keys(KINDS) as [KindName, ...KindName[]]),
   sha256: z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex characters"),
   size: z.number().int().positive(),
+  /** The signer: an owner uploading bounty files, or an agent uploading a fix. */
+  address: z.string(),
+  /** SEP-53 signature (base64) of uploadMessage(kind, sha256, size, bountyId). */
+  signature: z.string().max(200),
+  /** Required for fixes: the signer must have entered this bounty. */
+  bountyId: z.number().int().positive().optional(),
+});
+
+const LiveQuery = z.object({
+  run: z.string().max(64).optional(),
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(200),
 });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -168,6 +192,19 @@ export function createApp(deps: AppDeps): Hono {
       evaluator: configCache.evaluator,
       treasury: configCache.treasury,
       evaluatorSealKey: settings.evaluatorSealKey,
+      x402: {
+        enabled: deps.entry !== undefined,
+        network: settings.x402Network,
+        scheme: "exact",
+        asset: configCache.token,
+        payTo: configCache.treasury,
+        enter: `${settings.publicUrl}/bounties/{id}/enter`,
+      },
+      live: {
+        watch: `${settings.publicUrl.replace(/^http/, "ws")}/live/{agent}`,
+        publish: `${settings.publicUrl.replace(/^http/, "ws")}/live/{agent}/publish`,
+      },
+      uploadQuotaBytesPerDay: DAILY_UPLOAD_QUOTA,
       uploads: Object.fromEntries(
         Object.entries(KINDS).map(([name, k]) => [name, { maxBytes: k.maxBytes, public: k.public }]),
       ),
@@ -260,10 +297,27 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post("/uploads", async (c) => {
     const req = parse(UploadRequest, await c.req.json());
+    const bountyId = req.bountyId ?? null;
+    if (!verifySigned(req.address, uploadMessage(req.kind, req.sha256, req.size, bountyId), req.signature)) {
+      throw new HttpError(401, "signature does not match: sign uploadMessage(kind, sha256, size, bountyId) with SEP-53");
+    }
+    if (req.kind === "fix") {
+      if (bountyId === null) throw new HttpError(400, "bountyId is required for fixes");
+      // Only agents who entered (and paid) may upload fixes.
+      if ((await chain.getEntry(bountyId, req.address)) === null) {
+        throw new HttpError(403, `${req.address} has not entered bounty ${bountyId}`);
+      }
+    }
     const path = Storage.pathFor(req.kind, req.sha256);
     const uri = Storage.uri(path);
     if (storage.exists(path)) return c.json({ uri, path, exists: true }, 200);
+
+    const day = new Date(indexer.ledgerTime() * 1000).toISOString().slice(0, 10);
+    if (!db.hasUploadGrant(req.address, req.sha256) && db.uploadedToday(req.address, day) + req.size > DAILY_UPLOAD_QUOTA) {
+      throw new HttpError(429, `daily upload quota of ${DAILY_UPLOAD_QUOTA} bytes reached`);
+    }
     const token = storage.grant(req.kind, req.sha256, req.size);
+    db.grantUpload(req.address, req.sha256, req.kind, req.size, day);
     return c.json(
       {
         uri,
@@ -287,6 +341,51 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.get("/files/*", (c) => serveFile(c, storage));
+
+  // ---- paid entry (x402) ----------------------------------------------------
+
+  app.post("/bounties/:id/enter", async (c) => {
+    if (!deps.entry) throw new HttpError(503, "paid entry is not configured on this server (no EVALUATOR_SECRET)");
+    const id = parse(z.coerce.number().int().positive(), c.req.param("id"));
+    const result = await deps.entry.enter(id, `${settings.publicUrl}/bounties/${id}/enter`, c.req.header("PAYMENT-SIGNATURE"));
+    for (const [name, value] of Object.entries(result.headers ?? {})) c.header(name, value);
+    if (result.status !== 200) return c.json(result.body, result.status);
+    const bounty = db.getBounty(id);
+    return c.json({
+      ...result.body,
+      evaluatorSealKey: settings.evaluatorSealKey,
+      spec: bounty?.spec ?? null,
+      specUrl: bounty ? fileUrl(bounty.specUri) : null,
+      modelUri: bounty?.modelUri ?? null,
+      deadline: bounty?.deadline ?? null,
+      submit: {
+        upload: `${settings.publicUrl}/uploads`,
+        contractId: settings.contractId,
+        call: "submit_fix(agent, bounty_id, fix_hash, blob_uri, sealed_key)",
+      },
+    });
+  });
+
+  app.get("/payments", (c) => {
+    const agent = c.req.query("agent");
+    if (agent !== undefined && !isAddress(agent)) throw new HttpError(400, "agent is not a Stellar address");
+    return c.json({ items: db.payments({ agent, failedOnly: c.req.query("failed") === "1" }) });
+  });
+
+  // ---- live console history ---------------------------------------------------
+
+  app.get("/agents/:address/live", (c) => {
+    const address = c.req.param("address");
+    if (!isAddress(address)) throw new HttpError(400, "not a Stellar address");
+    const q = parse(LiveQuery, c.req.query());
+    return c.json({ items: db.liveEvents(address, q) });
+  });
+
+  app.get("/agents/:address/runs", (c) => {
+    const address = c.req.param("address");
+    if (!isAddress(address)) throw new HttpError(400, "not a Stellar address");
+    return c.json({ items: db.liveRuns(address) });
+  });
 
   return app;
 }
