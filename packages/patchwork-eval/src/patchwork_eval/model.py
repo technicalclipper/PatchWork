@@ -31,7 +31,8 @@ def load(
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype)
+    # No kernels from the Hub: they are remote code and could change scores.
+    model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype, use_kernels=False)
     if adapter:
         from peft import PeftModel
 

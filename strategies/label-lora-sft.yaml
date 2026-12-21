@@ -1,0 +1,21 @@
+# Teaches a model to pick the right label with a small LoRA adapter.
+# Trains on the bounty's public training pool, in the bounty's own prompt
+# format, with the loss on the answer only. A slice of the pool is held out
+# to estimate the hidden-test score before paying to submit.
+strategy: label-lora-sft
+author: patchwork
+matches: [sarcasm]
+steps:
+  - method: lora_sft
+    rank: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj]
+    learning_rate: 2.0e-4
+    epochs: 2
+    batch_size: 16
+    holdout: 200
+budget:
+  max_gpu_hours: 1
+  max_entry_fee_usdc: 1.0
+deliverable: lora_adapter

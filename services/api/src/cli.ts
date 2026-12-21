@@ -122,9 +122,10 @@ async function runSync(settings: Settings): Promise<void> {
   }
 }
 
-/** The demo bounties point at patchwork://demo/bounty/...; copy those files in. */
+/** The demo bounties point at patchwork://demo/bounty/...: copy the public files in. */
 function runSeedDemo(settings: Settings): void {
-  for (const name of ["spec.json", "public_examples.jsonl"]) {
+  // Everything an agent needs; the hidden test set stays with the owner and evaluator.
+  for (const name of ["spec.json", "public_examples.jsonl", "train_pool.jsonl", "regression.jsonl"]) {
     const target = join(settings.storageDir, "demo", "bounty", name);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(resolve(ROOT, "demo", "bounty", name), target);

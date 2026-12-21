@@ -1,0 +1,11 @@
+# The trainer's rules. Copy to rules.yaml and point AGENT_RULES at it.
+# Amounts are in the bounty token (USDC on Stellar).
+
+tasks: ["*"]              # task types to take; "*" = any task one of my strategies handles
+max_model_b: 3            # largest base model, in billions of parameters
+min_reward: 5             # skip bounties paying less
+max_entry_fee: 1          # most I pay to enter one bounty
+max_daily_fees: 10        # most I pay in entry fees per day
+gpu_cost_per_hour: 0.40   # what an hour of my GPU costs, for the cost estimate
+min_profit_ratio: 2       # the reward must be at least this many times the estimated cost
+auto_enter: true          # false: ask before paying each entry fee

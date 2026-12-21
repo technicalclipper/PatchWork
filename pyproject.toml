@@ -1,7 +1,6 @@
 # uv workspace for the Python parts of Patchwork.
-# The agent joins in step 10.
 [tool.uv.workspace]
-members = ["packages/*", "services/evaluator"]
+members = ["packages/*", "services/evaluator", "agent"]
 
 [tool.uv]
 # PyTorch builds for CUDA 12.4 (matches NVIDIA driver 552 on the dev machine).

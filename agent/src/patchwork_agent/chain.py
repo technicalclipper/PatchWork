@@ -1,0 +1,132 @@
+"""The agent's own calls to the bounty contract.
+
+Paid bounties are entered over x402 through the API (see x402.py). Free
+bounties are entered here with `enter`, signed by the agent. Reads are
+simulated; writes are simulated, prepared, signed, sent and polled. Their
+expiry comes from ledger time, not the local clock.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import time
+from typing import Callable, TypeVar
+
+from stellar_sdk import Keypair, SorobanServer, TransactionBuilder, scval
+from stellar_sdk import xdr as stellar_xdr
+from stellar_sdk.exceptions import BadResponseError, ConnectionError, PrepareTransactionException
+from stellar_sdk.soroban_rpc import GetTransactionStatus, SendTransactionStatus
+
+#: Contract error names (contracts/bounty/src/error.rs) the agent reports.
+CONTRACT_ERRORS = {
+    1: "BountyNotFound",
+    8: "BountyClosed",
+    9: "AlreadyEntered",
+    10: "NotEntered",
+    11: "LevelTooLow",
+    12: "TooManySubmissions",
+    19: "BountyNotOpen",
+    24: "BountyFull",
+}
+
+TX_TIMEOUT = 120
+
+T = TypeVar("T")
+
+
+def retry(fn: Callable[[], T], attempts: int = 4, delay: float = 2.0) -> T:
+    """Retries network failures and RPC server errors (5xx); contract errors are final."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except (ConnectionError, BadResponseError):  # BadResponseError is always a 5xx
+            if attempt == attempts:
+                raise
+            time.sleep(delay * attempt)
+    raise AssertionError("unreachable")
+
+
+class ContractError(Exception):
+    def __init__(self, message: str, code: int | None = None):
+        self.code = code
+        self.name = CONTRACT_ERRORS.get(code, f"Error{code}") if code else None
+        super().__init__(f"{self.name} (#{code}): {message}" if code else message)
+
+
+def contract_error(message: str) -> ContractError:
+    m = re.search(r"Error\(Contract, #(\d+)\)", message)
+    return ContractError(message.splitlines()[0][:300], int(m.group(1)) if m else None)
+
+
+def resolve_keypair(value: str) -> Keypair:
+    """A raw S... secret, or the name of a Stellar CLI identity."""
+    value = value.strip().strip('"')
+    if value.startswith("S") and len(value) == 56:
+        return Keypair.from_secret(value)
+    stellar = shutil.which("stellar") or r"C:\Program Files (x86)\Stellar CLI\stellar.exe"
+    try:
+        out = subprocess.run([stellar, "keys", "secret", value], capture_output=True, text=True, check=True, timeout=30)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise SystemExit(f"could not read the secret for Stellar identity {value!r}: {e}") from e
+    return Keypair.from_secret(out.stdout.strip())
+
+
+class AgentChain:
+    def __init__(self, rpc_url: str, passphrase: str, contract_id: str, signer: Keypair):
+        self.server = SorobanServer(rpc_url)
+        self.passphrase = passphrase
+        self.contract_id = contract_id
+        self.signer = signer
+
+    @property
+    def address(self) -> str:
+        return self.signer.public_key
+
+    def _build(self, function: str, args: list[stellar_xdr.SCVal], expires: int = 0):
+        source = self.server.load_account(self.signer.public_key)
+        return (
+            TransactionBuilder(source, self.passphrase, base_fee=100)
+            .append_invoke_contract_function_op(self.contract_id, function, args)
+            .add_time_bounds(0, expires)
+            .build()
+        )
+
+    def read(self, function: str, *args: stellar_xdr.SCVal):
+        sim = retry(lambda: self.server.simulate_transaction(self._build(function, list(args))))
+        if sim.error:
+            raise contract_error(sim.error)
+        return scval.to_native(sim.results[0].xdr)
+
+    def write(self, function: str, *args: stellar_xdr.SCVal) -> str:
+        """Sends a transaction and waits for it. Returns the transaction hash."""
+        expires = retry(self.latest_ledger_time) + TX_TIMEOUT
+        try:
+            tx = retry(lambda: self.server.prepare_transaction(self._build(function, list(args), expires)))
+        except PrepareTransactionException as e:
+            raise contract_error(str(e.simulate_transaction_response.error or e)) from e
+        tx.sign(self.signer)
+        sent = self.server.send_transaction(tx)
+        if sent.status == SendTransactionStatus.ERROR:
+            code = stellar_xdr.TransactionResult.from_xdr(sent.error_result_xdr).result.code
+            raise ContractError(f"{function} rejected by the network: {code.name}")
+        result = self.server.poll_transaction(sent.hash, max_attempts=60)
+        if result.status != GetTransactionStatus.SUCCESS:
+            raise ContractError(f"{function} transaction {sent.hash} ended with status {result.status}")
+        return sent.hash
+
+    def latest_ledger_time(self) -> int:
+        seq = self.server.get_latest_ledger().sequence
+        return int(self.server.get_ledgers(start_ledger=seq, limit=1).ledgers[0].ledger_close_time)
+
+    def get_entry(self, bounty_id: int, agent: str | None = None) -> int | None:
+        """The agent's entry index on a bounty, or None if it has not entered."""
+        return self.read("get_entry", scval.to_uint64(bounty_id), scval.to_address(agent or self.address))
+
+    def agent_level(self, agent: str | None = None) -> int:
+        return int(self.read("agent_level", scval.to_address(agent or self.address)))
+
+    def enter(self, bounty_id: int) -> str:
+        """Enters a bounty with no entry fee. Returns the transaction hash."""
+        return self.write("enter", scval.to_address(self.address), scval.to_uint64(bounty_id))

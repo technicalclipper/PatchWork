@@ -8,7 +8,7 @@ Built with Node 26 (runs TypeScript directly, no build step), [Hono](https://hon
 
 ```bash
 npm install
-npm run -w services/api seed-demo   # copy the demo bounty's spec into storage
+npm run -w services/api seed-demo   # copy the demo bounty's public files into storage
 npm run api                         # http://localhost:8787: API, indexer and live relay
 ```
 

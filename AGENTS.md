@@ -98,7 +98,11 @@ bash demo/scripts/testnet-smoke.sh
 | API live check (API running, about 7 min) | `bash demo/scripts/testnet-indexer-check.sh` |
 | Pay an entry fee over x402 | `node services/api/src/cli.ts enter <bounty> --as pw-agent` (needs `EVALUATOR_SECRET` on the API and a synced clock). Live check: `bash demo/scripts/testnet-x402-check.sh` |
 | Sample live-console run | `node services/api/src/cli.ts live-demo --as pw-agent`, then watch `ws://localhost:8787/live/<agent>` |
-| Agent | _step 10–11_ |
+| Agent setup | `uv sync --all-packages`; set `AGENT_SECRET=pw-agent` in `.env` (see [agent/README.md](agent/README.md)) |
+| Agent: what it would do | `uv run patchwork-agent plan` (API running, demo data seeded; pays nothing) |
+| Agent: the loop | `uv run patchwork-agent run` (or `--bounty N` for one bounty). Live check: `bash demo/scripts/testnet-agent-check.sh` (about 12 min) |
+| Agent: train offline | `uv run patchwork-agent train --spec demo/bounty/spec.json` (no chain or API; about 2 min on an RTX 3060) |
+| Agent tests | `uv run pytest agent/tests` |
 | Web app | _step 12–14_ |
 
 ## Environment variables

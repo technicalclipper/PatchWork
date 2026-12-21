@@ -12,7 +12,9 @@ Scored with `patchwork-eval` (float32, deterministic), see `baseline.json`:
 | Public examples (40) | 50.00%, with the 20 straight headlines all wrong |
 | Regression (200 MMLU questions) | 46.00%, in line with published results for this model |
 
-The bounty in [spec.json](spec.json) asks for **80.00%** on the hidden test with at most a **2.00%** drop on the regression set. The target may be adjusted once the demo agent's LoRA results are known (step 10).
+The bounty in [spec.json](spec.json) asks for **80.00%** on the hidden test with at most a **2.00%** drop on the regression set.
+
+The demo agent's fix ([strategies/label-lora-sft.yaml](../../strategies/label-lora-sft.yaml): LoRA rank 16, 2 epochs on 1,800 rows of `train_pool.jsonl`, 52 s on an RTX 3060) scores **90.00%** on the hidden test, with MMLU at 46.50% (no regression). The agent only sees its own estimate before submitting: 87.00% on 200 held-out training rows and 95.00% on the public examples. So the 80% target is reachable with a clear margin, and the untrained model is far below it.
 
 Reproduce: `uv run python demo/scripts/run_baseline.py` (about 5 minutes on an RTX 3060, including the model download).
 
