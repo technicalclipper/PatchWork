@@ -38,7 +38,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | Fix sealing (`patchwork-seal`) | Done: deterministic adapter archives, libsodium encryption to the evaluator and re-sealing to the owner, strict unpacking (safetensors and JSON only) |
 | Evaluator service | Done: checks the hidden test against the on-chain commitment, opens and scores sealed fixes on the GPU, posts scores, settles (re-sealing the winning fix key to the owner) and reveals. Run end to end on testnet |
 | Bounty API | Bounty listing and detail, agent profiles, activity feed and a contract event indexer (followed a live bounty on testnet). Paid entry over x402 with the official Stellar packages: the API checks the entry would succeed before taking the fee, settles it, then registers the entry. Signed, content-addressed uploads. Live-console WebSocket relay with signed publishing, secret redaction and stored training history. 74 tests. Paid entry run live on testnet (bounty #6) |
-| `patchwork-agent` runner | Loop, rules and cost estimate, x402 entry (Python client), data download, LoRA SFT strategy and self-check with the evaluator's scorer. Ran live on testnet (bounty #7): paid over x402, trained in 52 s, self-check 87% held-out against an 80% target. The fix scores **90% on the hidden test** (base model 50%) with no MMLU regression. 56 tests. Sealing, submission and the dashboard are step 11 |
+| `patchwork-agent` runner | Loop, rules and cost estimate, x402 entry (Python client), LoRA SFT strategy, self-check with the evaluator's scorer, sealing, signed upload and `submit_fix`, following the score and payout, live event stream to the web console and a Textual dashboard. **Full flow passed on testnet (bounty #10): the agent won 100 PWUSD with a fix scored 90% on the hidden test** (base model 50%, no MMLU drop). 69 tests |
 | Web app | Not started |
 | Reputation and trainer levels | On-chain agent stats, levels and minimum-level gate done; UI not started |
 
@@ -95,6 +95,18 @@ Bounty #7 was taken by the agent runner (`patchwork-agent run --bounty 7`). It d
 |---|---|
 | Agent pays the 0.5 PWUSD entry fee over x402 | [4a1b69b8…](https://stellar.expert/explorer/testnet/tx/4a1b69b88d4a79ad3d1b587ca30f2919ec2061f20ab480c4c4c1cfbbc1a2b312) |
 | Evaluator registers the entry | [71897b3f…](https://stellar.expert/explorer/testnet/tx/71897b3f32bd549aee36c3f364f8d4b414cda211c8a2a47766fe68bef7edacdb) |
+
+**Bounty #10 is the whole flow with every party running for real** (`demo/scripts/testnet-agent-e2e.sh`). The owner committed to the hidden test set; the evaluator registered it and ran its loop; the agent decided, paid over x402, trained a LoRA fix in 51 s, self-checked it (87% estimate), sealed it to the evaluator, uploaded it and submitted it; a web viewer watched its live console (50 events). The evaluator scored it **90.00%** on the hidden test with no MMLU regression, the agent won, and the owner opened the fix with their own key:
+
+| Step | Transaction |
+|---|---|
+| Owner creates bounty #10 (100 PWUSD, 0.5 entry fee, target 80%) | [723235d1…](https://stellar.expert/explorer/testnet/tx/723235d1eba0c568b5f359598b75e65735e5d64ec9eaf291f4f328d94d08e790) |
+| Agent pays the entry fee over x402 | [9ddda582…](https://stellar.expert/explorer/testnet/tx/9ddda58252d74e2529babbc0952d3bb929abf10fbdf5c83d41f3fbf760209f8b) |
+| Evaluator registers the entry | [aeef548e…](https://stellar.expert/explorer/testnet/tx/aeef548e0329f8638c4acf20b535196b6c6a98a5b298b4ee257b24eb26a6c6ba) |
+| Agent submits the sealed fix | [e0b71f13…](https://stellar.expert/explorer/testnet/tx/e0b71f135593a43f8c2f241140841b363437558c57b63b5aebd9667059f3f22b) |
+| Evaluator posts the score: 90.00%, regression −0.50% | [de5fe45d…](https://stellar.expert/explorer/testnet/tx/de5fe45d345a14d798e30d43ab333666c6b1bc795e27296228fec6bf0852b238) |
+| Evaluator settles: 100 PWUSD to the agent, fix key re-sealed to the owner | [b2318da3…](https://stellar.expert/explorer/testnet/tx/b2318da317609a930042bf8f380bef703935bc9e796fa39dae5b66c157a5d49d) |
+| Evaluator reveals the test set and salt | [d57a6da3…](https://stellar.expert/explorer/testnet/tx/d57a6da38778ffdfab7d8ee9786e08d3d903c1e883eef6e7ead3d89ece45624) |
 
 All IDs are in [deployments/testnet.json](deployments/testnet.json).
 

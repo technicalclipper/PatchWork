@@ -218,3 +218,58 @@ def test_retry_rides_out_rpc_failures_but_not_forever(monkeypatch):
     assert chain.retry(flaky) == "ok" and len(calls) == 3
     with pytest.raises(ConnectionError):
         chain.retry(lambda: (_ for _ in ()).throw(ConnectionError("down")), attempts=2)
+
+
+def submitter(calls):
+    from patchwork_agent.submit import Submitted
+
+    def submit(bounty_id, adapter, run_dir, events):
+        calls.append(bounty_id)
+        events.chain(f"Fix sealed and submitted: submission #1", bounty=bounty_id, submission=1)
+        return Submitted(bounty_id, 1, "f" * 64, "patchwork://fixes/x.sealed", "s" * 64, 100)
+
+    return submit
+
+
+def test_submits_a_ready_fix_then_follows_it_to_a_win(tmp_path):
+    h = Harness(tmp_path, [bounty()])
+    calls = []
+    h.agent.submit = submitter(calls)
+    h.agent.tick()
+    record = h.agent.state.get(6)
+    assert calls == [6] and record["status"] == "submitted" and record["submission"]["id"] == 1
+
+    # Nothing new on-chain: no change.
+    assert h.agent.follow() == 0
+    # The evaluator posts the score.
+    h.api.items[6]["submissions"] = [{"id": 1, "agent": AGENT, "score": 9000, "regression": 0, "eligible": True}]
+    assert h.agent.follow() == 1
+    assert h.agent.state.get(6)["status"] == "scored"
+    hidden = [e for e in h.events if e["type"] == "eval" and e.get("set") == "hidden"]
+    assert hidden[0]["score"] == 9000 and hidden[0]["target"] == 8500
+    # Settlement names it the winner.
+    h.api.items[6].update(status="settled", winner=1)
+    h.agent.follow()
+    assert h.agent.state.get(6)["status"] == "won"
+    assert any(e["type"] == "chain" and e["msg"].startswith("Won bounty #6") for e in h.events)
+    assert h.agent.tick() == 0  # finished
+
+
+def test_a_refunded_bounty_is_lost(tmp_path):
+    h = Harness(tmp_path, [bounty()])
+    h.agent.submit = submitter([])
+    h.agent.tick()
+    h.api.items[6].update(status="refunded", winner=None, submissions=[{"id": 1, "score": 6000, "eligible": False}])
+    h.agent.follow()
+    assert h.agent.state.get(6)["status"] == "lost"
+
+
+def test_a_ready_fix_left_unsubmitted_is_submitted_on_restart(tmp_path):
+    h = Harness(tmp_path, [bounty()])
+    h.agent.tick()  # no submitter: stops at ready
+    assert h.agent.state.get(6)["status"] == "ready" and len(h.trained) == 1
+    calls = []
+    h.agent.submit = submitter(calls)
+    h.agent.tick()
+    assert calls == [6] and len(h.trained) == 1 and h.paid == [6]
+    assert h.agent.state.get(6)["status"] == "submitted"

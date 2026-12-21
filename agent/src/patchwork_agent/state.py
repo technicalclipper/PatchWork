@@ -5,9 +5,9 @@
     {"bounties": {"6": {"status": "ready", "run": "r_1a2b", "reason": "...",
                         "entry": {...}, "check": {...}, "adapter": "...", "updated": 1797865000}}}
 
-Statuses: skipped, entering, entered, training, ready (self-check passed,
-waiting to be sealed and submitted), failed (training or self-check failed),
-entry_failed.
+Statuses: skipped, entering, entered, training, ready (self-check passed;
+final when the agent does not submit), submitted, scored, won, lost, failed
+(training or self-check failed), entry_failed.
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-FINAL = ("skipped", "ready", "failed", "submitted")
+#: Nothing more to do.
+FINAL = ("skipped", "ready", "failed", "won", "lost")
+#: Submitted; waiting for the score and the result.
+WAITING = ("submitted", "scored")
 
 
 class State:

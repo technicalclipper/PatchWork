@@ -83,3 +83,32 @@ def test_auth_address_rejects_source_account_credentials():
     from patchwork_agent.x402 import _auth_address
 
     assert _auth_address(_entry(0)[1]) is None
+
+
+def test_enter_retries_only_the_unpaid_request(monkeypatch):
+    import patchwork_agent.x402 as x402
+
+    monkeypatch.setattr(x402.time, "sleep", lambda s: None)
+    monkeypatch.setattr(x402, "build_payment", lambda *a: "XDR")
+
+    class R:
+        def __init__(self, status, body=None, headers=None):
+            self.status_code, self._body, self.headers, self.text = status, body, headers or {}, ""
+
+        def json(self):
+            return self._body
+
+    calls = []
+
+    class Http:
+        def post(self, url, headers=None, timeout=None):
+            calls.append(bool(headers))
+            if headers:  # the paid request fails once: must not be retried
+                return R(502, {"error": "settlement failed"})
+            if len(calls) < 3:
+                return R(500, {"error": "internal error"})
+            return R(402, {"x402Version": 2, "accepts": [OPTION], "resource": {"url": url}})
+
+    with pytest.raises(PaymentError, match="502"):
+        x402.enter_bounty("http://api.test", 9, None, None, "Test SDF Network ; September 2015", 10_000_000, TOKEN, session=Http())
+    assert calls == [False, False, False, True]

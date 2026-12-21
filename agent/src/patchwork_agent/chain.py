@@ -23,6 +23,7 @@ from stellar_sdk.soroban_rpc import GetTransactionStatus, SendTransactionStatus
 CONTRACT_ERRORS = {
     1: "BountyNotFound",
     8: "BountyClosed",
+    25: "InvalidSubmission",
     9: "AlreadyEntered",
     10: "NotEntered",
     11: "LevelTooLow",
@@ -73,6 +74,18 @@ def resolve_keypair(value: str) -> Keypair:
     return Keypair.from_secret(out.stdout.strip())
 
 
+def return_value(meta_xdr: str | None):
+    """A contract call's return value, from the transaction meta (v3 or v4)."""
+    if not meta_xdr:
+        return None
+    meta = stellar_xdr.TransactionMeta.from_xdr(meta_xdr)
+    for version in (meta.v4, meta.v3):
+        soroban = getattr(version, "soroban_meta", None) if version else None
+        if soroban is not None and soroban.return_value is not None:
+            return scval.to_native(soroban.return_value)
+    return None
+
+
 class AgentChain:
     def __init__(self, rpc_url: str, passphrase: str, contract_id: str, signer: Keypair):
         self.server = SorobanServer(rpc_url)
@@ -101,6 +114,10 @@ class AgentChain:
 
     def write(self, function: str, *args: stellar_xdr.SCVal) -> str:
         """Sends a transaction and waits for it. Returns the transaction hash."""
+        return self.call(function, *args)[0]
+
+    def call(self, function: str, *args: stellar_xdr.SCVal) -> tuple[str, object]:
+        """Sends a transaction and waits for it. Returns (hash, the function's return value)."""
         expires = retry(self.latest_ledger_time) + TX_TIMEOUT
         try:
             tx = retry(lambda: self.server.prepare_transaction(self._build(function, list(args), expires)))
@@ -114,7 +131,7 @@ class AgentChain:
         result = self.server.poll_transaction(sent.hash, max_attempts=60)
         if result.status != GetTransactionStatus.SUCCESS:
             raise ContractError(f"{function} transaction {sent.hash} ended with status {result.status}")
-        return sent.hash
+        return sent.hash, return_value(result.result_meta_xdr)
 
     def latest_ledger_time(self) -> int:
         seq = self.server.get_latest_ledger().sequence
@@ -126,6 +143,18 @@ class AgentChain:
 
     def agent_level(self, agent: str | None = None) -> int:
         return int(self.read("agent_level", scval.to_address(agent or self.address)))
+
+    def submit_fix(self, bounty_id: int, fix_hash: str, blob_uri: str, sealed_key: bytes) -> tuple[str, int]:
+        """Submits a sealed fix. Returns (transaction hash, submission id)."""
+        tx, submission = self.call(
+            "submit_fix",
+            scval.to_address(self.address),
+            scval.to_uint64(bounty_id),
+            scval.to_bytes(bytes.fromhex(fix_hash)),
+            scval.to_string(blob_uri),
+            scval.to_bytes(sealed_key),
+        )
+        return tx, int(submission)
 
     def enter(self, bounty_id: int) -> str:
         """Enters a bounty with no entry fee. Returns the transaction hash."""

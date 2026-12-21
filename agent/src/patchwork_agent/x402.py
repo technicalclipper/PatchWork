@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -176,7 +177,13 @@ def enter_bounty(
     if network is None:
         raise PaymentError(f"no x402 network name for {network_passphrase!r}")
 
-    first = http.post(url, timeout=60)
+    # The first request carries no payment, so server errors are safe to retry.
+    # The paid request below is never retried.
+    for attempt in range(1, 4):
+        first = http.post(url, timeout=60)
+        if first.status_code < 500 or attempt == 3:
+            break
+        time.sleep(2 * attempt)
     if first.status_code != 402:
         raise PaymentError(_error_text(first), first.status_code, _json(first))
     header = first.headers.get("PAYMENT-REQUIRED")

@@ -1,6 +1,8 @@
 """patchwork-agent command line.
 
-  patchwork-agent run [--once] [--bounty N]   the loop: find, enter, train, self-check
+  patchwork-agent start                       the loop with the terminal dashboard
+  patchwork-agent run [--once] [--bounty N [--wait]]
+                                              the loop: find, enter, train, self-check, submit
   patchwork-agent plan                        what it would do with each open bounty (pays nothing)
   patchwork-agent enter N                     pay a bounty's entry fee over x402 (or enter a free one)
   patchwork-agent status                      what it has done so far
@@ -50,8 +52,17 @@ class Settings:
         )
 
 
-def build_agent(settings: Settings, rules_path: str | None = None):
-    """Wires the loop to the API, the chain and this machine."""
+def build_agent(
+    settings: Settings,
+    rules_path: str | None = None,
+    console: bool = True,
+    live: bool = True,
+    submit: bool = True,
+):
+    """Wires the loop to the API, the chain and this machine.
+
+    Returns (agent, live sink or None).
+    """
     from stellar_sdk import SorobanServer
 
     from .api import Api
@@ -59,7 +70,9 @@ def build_agent(settings: Settings, rules_path: str | None = None):
     from .hardware import detect_gpu
     from .loop import Agent, EntryRefused, Paid
     from .rules import TOKEN_UNITS, Rules, tokens
+    from .live import LiveSink, publish_url
     from .state import State
+    from .submit import seal_and_submit
     from .x402 import PaymentError, enter_bounty
 
     if not settings.secret:
@@ -99,7 +112,18 @@ def build_agent(settings: Settings, rules_path: str | None = None):
             return False
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
-    events = Events([ConsoleSink(), JsonlSink(work / "events.jsonl")])
+    def submit_fix(bounty_id: int, adapter: Path, run_dir: Path, ev: Events):
+        if not config.get("evaluatorSealKey"):
+            raise RuntimeError("the API publishes no evaluator seal key to seal fixes to")
+        return seal_and_submit(adapter, bounty_id, config["evaluatorSealKey"], api, chain, keypair, ev, run_dir)
+
+    sinks = [JsonlSink(work / "events.jsonl")]
+    if console:
+        sinks.insert(0, ConsoleSink())
+    live_sink = LiveSink(publish_url(config, keypair.public_key), keypair) if live else None
+    if live_sink:
+        sinks.append(live_sink)
+    events = Events(sinks)
     agent = Agent(
         api,
         keypair.public_key,
@@ -113,32 +137,51 @@ def build_agent(settings: Settings, rules_path: str | None = None):
         level=chain.agent_level,
         ask=ask,
         device=settings.device,
+        submit=submit_fix if submit else None,
     )
-    return agent
+    return agent, live_sink
 
 
 def cmd_run(args, settings: Settings) -> int:
-    agent = build_agent(settings, args.rules)
+    agent, live = build_agent(settings, args.rules, live=not args.no_live, submit=not args.no_submit)
     gpu = agent.gpu.label if agent.gpu else "no GPU"
     agent.events.status(
         f"Agent {agent.address} on {gpu}. Strategies: {', '.join(s.name for s in agent.strategies) or 'none'}"
     )
-    if args.bounty:
-        record = agent.take(args.bounty)
-        print(json.dumps(record, indent=2))
-        return 0 if record.get("status") in ("ready", "skipped") else 1
-    if args.once:
-        agent.tick()
-        return 0
     try:
+        if args.bounty:
+            record = agent.take(args.bounty)
+            if args.wait:
+                record = agent.wait_for_result(args.bounty)
+            print(json.dumps(record, indent=2))
+            ok = ("ready", "skipped", "submitted", "scored", "won", "lost")
+            return 0 if record.get("status") in ok else 1
+        if args.once:
+            agent.tick()
+            return 0
         agent.run(args.poll)
     except KeyboardInterrupt:
         agent.events.status("Stopped")
+    finally:
+        if live:
+            live.close()
+    return 0
+
+
+def cmd_start(args, settings: Settings) -> int:
+    from .dashboard import run_dashboard
+
+    agent, live = build_agent(settings, args.rules, console=False, live=not args.no_live)
+    try:
+        run_dashboard(agent, args.poll, live=live, gpu_cost_per_hour=agent.rules.gpu_cost_per_hour)
+    finally:
+        if live:
+            live.close()
     return 0
 
 
 def cmd_plan(args, settings: Settings) -> int:
-    agent = build_agent(settings, args.rules)
+    agent, _ = build_agent(settings, args.rules, live=False)
     bounties = agent.api.bounties("open")
     if not bounties:
         agent.events.status("No open bounties")
@@ -149,7 +192,7 @@ def cmd_plan(args, settings: Settings) -> int:
 
 
 def cmd_enter(args, settings: Settings) -> int:
-    agent = build_agent(settings, args.rules)
+    agent, _ = build_agent(settings, args.rules, live=False)
     bounty = agent.api.bounty(args.bounty)
     paid = agent.pay(bounty)
     print(json.dumps({"bounty": args.bounty, "fee": paid.fee, "paymentTx": paid.payment_tx, "entryTx": paid.entry_tx}, indent=2))
@@ -217,8 +260,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--once", action="store_true", help="look at the open bounties once and exit")
     r.add_argument("--bounty", type=int, help="take this one bounty and exit")
     r.add_argument("--poll", type=float, default=30, help="seconds between polls")
+    r.add_argument("--wait", action="store_true", help="with --bounty: follow the fix until it is won or lost")
+    r.add_argument("--no-submit", action="store_true", help="stop at a self-checked fix; do not seal or submit")
+    r.add_argument("--no-live", action="store_true", help="do not stream events to the web console")
     r.add_argument("--rules", help="rules YAML (default: AGENT_RULES, else built-in defaults)")
     r.set_defaults(fn=cmd_run)
+
+    st = sub.add_parser("start", help="the loop with the terminal dashboard")
+    st.add_argument("--poll", type=float, default=30)
+    st.add_argument("--no-live", action="store_true")
+    st.add_argument("--rules")
+    st.set_defaults(fn=cmd_start)
 
     pl = sub.add_parser("plan", help="show what the agent would do with each open bounty; pays nothing")
     pl.add_argument("--rules")

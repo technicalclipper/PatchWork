@@ -1,7 +1,8 @@
 """The agent loop.
 
     poll API → filter by rules → estimate cost vs reward → pay x402 entry
-    → download → run strategy → self-check → ready to seal and submit
+    → download → run strategy → self-check → (beats target?) seal + upload
+    + submit_fix → wait for score → record result
 
 Each bounty gets a run id and a stream of events (see events.py). Decisions
 and results are kept in state.json, so a restart resumes a paid entry instead
@@ -20,8 +21,9 @@ from .events import Events, new_run_id
 from .hardware import Gpu, hf_model_id, model_params_b
 from .job import JobFiles, JobResult, run_job
 from .rules import Decision, Rules, decide
-from .state import FINAL, State
+from .state import FINAL, WAITING, State
 from .strategy import Strategy, pick_strategy
+from .submit import Submitted
 
 DAY = 24 * 3600
 
@@ -68,6 +70,7 @@ class Agent:
         params_b: Callable[[str], float | None] = model_params_b,
         ask: Callable[[str], bool] | None = None,
         device: str | None = None,
+        submit: Callable[[int, Path, Path, Events], Submitted] | None = None,
     ):
         self.api = api
         self.address = address
@@ -83,15 +86,17 @@ class Agent:
         self.params_b = params_b
         self.ask = ask
         self.device = device
+        #: Seals, uploads and submits a ready fix. None: stop at "ready".
+        self.submit = submit
 
     # -- loop ----------------------------------------------------------------
 
     def tick(self) -> int:
-        """Looks at every open bounty once. Returns how many it acted on."""
-        acted = 0
+        """Follows submitted fixes, then looks at every open bounty once. Returns how many it acted on."""
+        acted = self.follow()
         for bounty in self.api.bounties("open"):
             record = self.state.get(bounty["id"])
-            if record and record.get("status") in FINAL:
+            if record and record.get("status") in FINAL + WAITING and not self._unsubmitted(record):
                 continue
             self.take(bounty["id"])
             acted += 1
@@ -104,7 +109,23 @@ class Agent:
                 self.tick()
             except ApiError as e:
                 self.events.error(str(e))
+            deadline = time.monotonic() + poll_seconds
+            while time.monotonic() < deadline and not stop():
+                time.sleep(0.5)
+
+    def wait_for_result(self, bounty_id: int, poll_seconds: float = 10, timeout: float = 3600) -> dict:
+        """Follows one submitted fix until it is won or lost (or the timeout). Returns its record."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            record = self.state.get(bounty_id) or {}
+            if record.get("status") not in WAITING:
+                return record
+            try:
+                self.follow()
+            except ApiError as e:
+                self.events.error(str(e))
             time.sleep(poll_seconds)
+        return self.state.get(bounty_id) or {}
 
     # -- one bounty ------------------------------------------------------------
 
@@ -150,7 +171,23 @@ class Agent:
         )
         return Assessment(bounty, spec, files, strategy, model_id, params_b, decision)
 
+    def _unsubmitted(self, record: dict) -> bool:
+        """A ready fix that was never submitted (the agent stopped in between)."""
+        return self.submit is not None and record.get("status") == "ready" and bool(record.get("adapter"))
+
+    def _submit(self, bounty_id: int, run: str, adapter: Path, ev: Events) -> dict:
+        sub = self.submit(bounty_id, adapter, self.work_dir / "runs" / run, ev)
+        return self.state.update(
+            bounty_id,
+            status="submitted",
+            run=run,
+            submission={"id": sub.submission_id, "fix_hash": sub.fix_hash, "blob_uri": sub.blob_uri, "tx": sub.tx},
+        )
+
     def _take(self, bounty_id: int, run: str, record: dict, ev: Events) -> dict:
+        if self._unsubmitted(record):
+            ev.think(f"Fix for bounty #{bounty_id} was ready but not submitted; submitting it now", bounty=bounty_id)
+            return self._submit(bounty_id, run, Path(record["adapter"]), ev)
         a = self.assess(bounty_id, ev)
         bounty, spec, files, strategy, model_id, decision = a.bounty, a.spec, a.files, a.strategy, a.model_id, a.decision
         entered = self._entered(record) or any(e.get("agent") == self.address for e in bounty.get("entries", []))
@@ -197,7 +234,58 @@ class Agent:
             f" vs target {int(bounty['targetScore']) / 100:.2f}%",
             bounty=bounty_id,
         )
-        return self.state.update(bounty_id, status="ready", run=run, check=check, adapter=str(result.adapter_dir))
+        self.state.update(bounty_id, status="ready", run=run, check=check, adapter=str(result.adapter_dir))
+        if self.submit is None:
+            return self.state.get(bounty_id)
+        return self._submit(bounty_id, run, result.adapter_dir, ev)
+
+    # -- after submitting ------------------------------------------------------
+
+    def follow(self) -> int:
+        """Reports scores and results for submitted fixes. Returns how many changed."""
+        changed = 0
+        for key, record in list(self.state.data["bounties"].items()):
+            if record.get("status") in WAITING and self._follow(int(key), record):
+                changed += 1
+        return changed
+
+    def _follow(self, bounty_id: int, record: dict) -> bool:
+        ev = self.events.with_run(record.get("run"))
+        sub_id = (record.get("submission") or {}).get("id")
+        bounty = self.api.bounty(bounty_id)
+        mine = next((s for s in bounty.get("submissions", []) if s["id"] == sub_id), None)
+        if mine is None:
+            return False
+        changed = False
+        if mine.get("score") is not None and record["status"] == "submitted":
+            target = int(bounty["targetScore"])
+            ev.emit(
+                "eval",
+                set="hidden",
+                score=int(mine["score"]),
+                target=target,
+                regression=mine.get("regression"),
+                eligible=mine.get("eligible"),
+                bounty=bounty_id,
+            )
+            verdict = "eligible to win" if mine.get("eligible") else "not eligible"
+            ev.chain(
+                f"Evaluator scored submission #{sub_id}: {int(mine['score']) / 100:.2f}% ({verdict})",
+                bounty=bounty_id,
+                submission=sub_id,
+            )
+            self.state.update(bounty_id, status="scored", score=int(mine["score"]), eligible=bool(mine.get("eligible")))
+            changed = True
+        if bounty.get("status") in ("settled", "refunded"):
+            won = bounty.get("winner") == sub_id and bounty.get("status") == "settled"
+            if won:
+                reward = int(bounty["reward"]) / 10**7
+                ev.chain(f"Won bounty #{bounty_id}: paid {reward:g}", bounty=bounty_id, reward=reward)
+            else:
+                ev.status(f"Bounty #{bounty_id} {bounty['status']}; this fix did not win", bounty=bounty_id)
+            self.state.update(bounty_id, status="won" if won else "lost")
+            changed = True
+        return changed
 
     @staticmethod
     def _entered(record: dict) -> bool:
