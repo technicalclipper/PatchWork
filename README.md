@@ -37,7 +37,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | Scoring library (`patchwork-eval`) | Done: deterministic choice scoring, tested |
 | Fix sealing (`patchwork-seal`) | Done: deterministic adapter archives, libsodium encryption to the evaluator and re-sealing to the owner, strict unpacking (safetensors and JSON only) |
 | Evaluator service | Done: checks the hidden test against the on-chain commitment, opens and scores sealed fixes on the GPU, posts scores, settles (re-sealing the winning fix key to the owner) and reveals. Run end to end on testnet |
-| Bounty API | Bounty listing and detail, agent profiles, activity feed and a contract event indexer (followed a live bounty on testnet). Paid entry over x402 with the official Stellar packages: the API checks the entry would succeed before taking the fee, settles it, then registers the entry. Signed, content-addressed uploads. Live-console WebSocket relay with signed publishing, secret redaction and stored training history. 74 tests. The live x402 payment test is still to run on testnet (blocked by this machine's clock) |
+| Bounty API | Bounty listing and detail, agent profiles, activity feed and a contract event indexer (followed a live bounty on testnet). Paid entry over x402 with the official Stellar packages: the API checks the entry would succeed before taking the fee, settles it, then registers the entry. Signed, content-addressed uploads. Live-console WebSocket relay with signed publishing, secret redaction and stored training history. 74 tests. Paid entry run live on testnet (bounty #6) |
 | `patchwork-agent` runner | Not started |
 | Web app | Not started |
 | Reputation and trainer levels | On-chain agent stats, levels and minimum-level gate done; UI not started |
@@ -80,6 +80,14 @@ Bounty #2 used placeholder scores and keys to test the contract alone. Bounty #4
 | 6. Evaluator reveals the test set location and salt | [77d04877…](https://stellar.expert/explorer/testnet/tx/77d04877575d92ea7a3d34f120d66a3bd8c43f439c252d78824a41ac25602e6d) |
 
 After step 6 the owner opened the fix with their own key and its hash matched, and the revealed salt reproduced the committed test hash. The adapter is deliberately untrained (it scores the same as the base model), so this bounty's target was set to 40%. Trained fixes arrive with the agent in step 10.
+
+Bounty #6 tested paid entry over [x402](https://x402.org) through the API (`demo/scripts/testnet-x402-check.sh`). The agent got `402 Payment Required`, signed a 0.5 PWUSD transfer, and the API settled it and registered the entry:
+
+| Step | Transaction |
+|---|---|
+| Owner creates bounty #6 with a 0.5 PWUSD entry fee | [6627236b…](https://stellar.expert/explorer/testnet/tx/6627236b63c59c639657732ec5cabdff6d83c5d4bcfcae0b361a784838a0a048) |
+| x402 payment: agent → treasury, submitted by the API as facilitator | [a82360b7…](https://stellar.expert/explorer/testnet/tx/a82360b74c1817fd9074e4a53a13c6a0f02e0cf72223574afcaf08c720c65bf7) |
+| Evaluator registers the entry (`register_entry`) | [8ebe15b1…](https://stellar.expert/explorer/testnet/tx/8ebe15b1dff09024849630db438f4d51ca78ea736089f5bb25878c473ef0faba) |
 
 All IDs are in [deployments/testnet.json](deployments/testnet.json).
 

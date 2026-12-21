@@ -47,7 +47,7 @@ BOUNTY=$(invoke pw-owner create_bounty --owner "$(addr pw-owner)" --params "{
   \"test_hash\": \"$(hex 32)\", \"model_uri\": \"hf://Qwen/Qwen2.5-0.5B-Instruct\",
   \"spec_uri\": \"patchwork://demo/bounty/spec.json\", \"min_level\": 0,
   \"deadline\": $(( $(ledger_time) + DURATION )), \"owner_pubkey\": \"$(hex 32)\"
-}" 2>/dev/null)
+}")
 echo "   bounty #$BOUNTY"
 TREASURY_BEFORE=$(balance pw-treasury)
 
@@ -64,11 +64,15 @@ node services/api/src/cli.ts enter "$BOUNTY" --as pw-agent | tee .data/x402-ente
 grep -q '"status": 200' .data/x402-enter.json
 
 echo "== 3. Checks"
-[[ "$(invoke pw-owner get_entry --bounty_id "$BOUNTY" --agent "$(addr pw-agent)" --send=no 2>/dev/null)" == "0" ]] \
-  && echo "   entry is on-chain"
+check() { if "$@"; then :; else echo "FAIL: $*" >&2; exit 1; fi; }
+ENTRY=$(stellar contract invoke --id "$C" --source pw-owner $NET --send=no -- get_entry --bounty_id "$BOUNTY" --agent "$(addr pw-agent)")
+check test "$ENTRY" = "0"
+echo "   entry is on-chain (get_entry = $ENTRY)"
 TREASURY_AFTER=$(balance pw-treasury)
-(( TREASURY_AFTER - TREASURY_BEFORE == FEE )) && echo "   treasury received $FEE units"
+check test $(( TREASURY_AFTER - TREASURY_BEFORE )) -eq "$FEE"
+echo "   treasury received $FEE units"
 wait_for "$API/bounties/$BOUNTY" "\"paidOnChain\":false"
-curl -sf "$API/payments?agent=$(addr pw-agent)" | grep -q "\"bountyId\":$BOUNTY" && echo "   payment recorded by the API"
+curl -sf "$API/payments?agent=$(addr pw-agent)" | grep -q "\"bountyId\":$BOUNTY" || { echo "FAIL: payment not recorded" >&2; exit 1; }
+echo "   payment recorded by the API"
 
 echo "X402 CHECK PASSED (bounty #$BOUNTY)"

@@ -157,5 +157,5 @@ Scored submissions and settled, revealed bounties never change, so they are not 
 npm test -w services/api                      # 74 unit tests: fake chain and facilitator, real WebSockets
 npm run typecheck
 bash demo/scripts/testnet-indexer-check.sh    # live: creates a bounty on testnet and follows it to refund
-bash demo/scripts/testnet-x402-check.sh       # live: pays an entry fee over x402 (needs a synced clock)
+bash demo/scripts/testnet-x402-check.sh       # live: pays an entry fee over x402 (needs a synced clock); passed on bounty #6
 ```
