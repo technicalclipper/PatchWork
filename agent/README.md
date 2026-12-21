@@ -86,6 +86,6 @@ Each step is a structured event (`think`, `act`, `train`, `eval`, `chain`, `erro
 ## Tests
 
 ```bash
-uv run pytest agent/tests               # 51 tests: rules, strategies, events, x402, training batches, the loop with fakes
+uv run pytest agent/tests               # 56 tests: rules, strategies, events, x402, training batches, the loop with fakes
 bash demo/scripts/testnet-agent-check.sh   # live: a fresh paid bounty, entered and trained by the agent
 ```
