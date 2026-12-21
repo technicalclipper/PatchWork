@@ -203,6 +203,10 @@ def cmd_score_fix(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Trust the OS certificate store (TLS-inspecting proxies and antivirus).
+    import truststore
+
+    truststore.inject_into_ssl()
     p = argparse.ArgumentParser(prog="patchwork-evaluator", description="Patchwork evaluator")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)

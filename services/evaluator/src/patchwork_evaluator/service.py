@@ -187,9 +187,12 @@ class Evaluator:
     def run(self, interval: float = 15.0) -> None:
         log.info("evaluator %s watching %d bounties", self.contract.address, len(self.registry.all()))
         while True:
-            for out in self.tick():
-                if out.action not in ("waiting",):
-                    log.info("%s", out)
+            try:
+                for out in self.tick():
+                    if out.action not in ("waiting",):
+                        log.info("%s", out)
+            except Exception:  # a network hiccup must not stop the evaluator; try again next tick
+                log.exception("tick failed; retrying in %ss", interval)
             time.sleep(interval)
 
     def _registration(self, bounty_id: int) -> Registration:

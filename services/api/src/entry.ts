@@ -67,19 +67,25 @@ const ENTRY_REFUSALS: Record<number, { status: 403 | 404 | 409; error: string }>
 
 export class EntryGate {
   private readonly o: EntryGateOptions;
-  private readonly config: Promise<{ token: string; treasury: string }>;
+  private config: Promise<{ token: string; treasury: string }> | null = null;
   /** bounty/agent pairs with a payment in flight, so one agent can't pay twice at once. */
   private readonly inFlight = new Set<string>();
 
   constructor(options: EntryGateOptions) {
     this.o = options;
-    this.config = options.chain.getConfig();
-    // A failed config read should not poison the gate forever.
-    this.config.catch(() => {});
+  }
+
+  /** The token and treasury, read once. A failed read is retried next time, not cached. */
+  private chainConfig(): Promise<{ token: string; treasury: string }> {
+    this.config ??= this.o.chain.getConfig().catch((error: unknown) => {
+      this.config = null;
+      throw error;
+    });
+    return this.config;
   }
 
   async requirements(bounty: ChainBounty): Promise<PaymentRequirements> {
-    const { token, treasury } = await this.config;
+    const { token, treasury } = await this.chainConfig();
     return {
       scheme: "exact",
       network: this.o.network as PaymentRequirements["network"],

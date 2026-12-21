@@ -60,3 +60,37 @@ describe("chain decoding", () => {
     assert.equal(contractErrorCode("network down"), null);
   });
 });
+
+describe("withRetry", () => {
+  test("retries RPC server errors and network failures, not other errors", async () => {
+    const { withRetry } = await import("../src/chain.ts");
+    let calls = 0;
+    const flaky = async () => {
+      calls++;
+      if (calls < 3) throw Object.assign(new Error("Request failed with status code 520"), { response: { status: 520 } });
+      return "ok";
+    };
+    assert.equal(await withRetry(flaky, 4, 1), "ok");
+    assert.equal(calls, 3);
+
+    let badRequests = 0;
+    await assert.rejects(
+      withRetry(async () => {
+        badRequests++;
+        throw Object.assign(new Error("bad request"), { response: { status: 400 } });
+      }, 4, 1),
+      /bad request/,
+    );
+    assert.equal(badRequests, 1);
+
+    let resets = 0;
+    await assert.rejects(
+      withRetry(async () => {
+        resets++;
+        throw new TypeError("fetch failed");
+      }, 3, 1),
+      /fetch failed/,
+    );
+    assert.equal(resets, 3);
+  });
+});

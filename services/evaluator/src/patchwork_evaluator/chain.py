@@ -11,12 +11,14 @@ import os
 import re
 import shutil
 import subprocess
+import time
+from typing import Callable, TypeVar
 from dataclasses import dataclass
 
 from stellar_sdk import Keypair, SorobanServer, TransactionBuilder, scval
 from stellar_sdk import xdr as stellar_xdr
 from stellar_sdk.address import Address
-from stellar_sdk.exceptions import PrepareTransactionException
+from stellar_sdk.exceptions import BadResponseError, ConnectionError, PrepareTransactionException
 from stellar_sdk.soroban_rpc import GetTransactionStatus, SendTransactionStatus
 
 # Contract error codes (contracts/bounty/src/error.rs).
@@ -51,6 +53,21 @@ CONTRACT_ERRORS = {
 
 #: Seconds a signed transaction stays valid.
 TX_TIMEOUT = 120
+
+T = TypeVar("T")
+
+
+def retry(fn: Callable[[], T], attempts: int = 4, delay: float = 2.0) -> T:
+    """Retries network failures and RPC server errors (5xx), which the public
+    testnet RPC returns now and then. Contract errors are final."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except (ConnectionError, BadResponseError):  # BadResponseError is always a 5xx
+            if attempt == attempts:
+                raise
+            time.sleep(delay * attempt)
+    raise AssertionError("unreachable")
 
 
 class ContractError(Exception):
@@ -216,7 +233,7 @@ class BountyContract:
         )
 
     def _read(self, function: str, *args: stellar_xdr.SCVal):
-        sim = self.server.simulate_transaction(self._build(function, list(args)))
+        sim = retry(lambda: self.server.simulate_transaction(self._build(function, list(args))))
         if sim.error:
             raise _contract_error(sim.error)
         return _native(scval.to_native(sim.results[0].xdr))
@@ -226,7 +243,7 @@ class BountyContract:
         # Expiry from ledger time, not the local clock, which may drift.
         expires = self.latest_ledger_time() + TX_TIMEOUT
         try:
-            tx = self.server.prepare_transaction(self._build(function, list(args), expires))
+            tx = retry(lambda: self.server.prepare_transaction(self._build(function, list(args), expires)))
         except PrepareTransactionException as e:
             raise _contract_error(str(e.simulate_transaction_response.error or e)) from e
         tx.sign(self.signer)
@@ -263,8 +280,8 @@ class BountyContract:
 
     def latest_ledger_time(self) -> int:
         """Close time of the latest ledger, which the contract compares deadlines against."""
-        seq = self.server.get_latest_ledger().sequence
-        ledger = self.server.get_ledgers(start_ledger=seq, limit=1).ledgers[0]
+        seq = retry(self.server.get_latest_ledger).sequence
+        ledger = retry(lambda: self.server.get_ledgers(start_ledger=seq, limit=1)).ledgers[0]
         return int(ledger.ledger_close_time)
 
     # -- evaluator writes --------------------------------------------------

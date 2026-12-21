@@ -8,6 +8,8 @@ dependencies = [
   "patchwork-seal",
   "python-dotenv>=1.0",
   "stellar-sdk>=13",
+  # Use the OS certificate store (corporate proxies, antivirus TLS scanning).
+  "truststore>=0.10",
 ]
 
 [project.scripts]

@@ -67,6 +67,21 @@ describe("x402 entry gate", () => {
     return encodePaymentSignatureHeader(payload);
   }
 
+  test("a failed config read is retried on the next request, not cached", async () => {
+    const real = chain.getConfig.bind(chain);
+    let calls = 0;
+    chain.getConfig = async () => {
+      calls++;
+      if (calls === 1) throw new Error("Request failed with status code 520");
+      return real();
+    };
+    gate = new EntryGate({ chain, writer, facilitator, network: "stellar:testnet", now: () => NOW, record: () => {} });
+    await assert.rejects(gate.enter(1, URL, undefined), /520/);
+    assert.equal((await gate.enter(1, URL, undefined)).status, 402);
+    assert.equal((await gate.enter(1, URL, undefined)).status, 402);
+    assert.equal(calls, 2);
+  });
+
   test("without a payment, answers 402 with the entry fee", async () => {
     const result = await gate.enter(1, URL, undefined);
     assert.equal(result.status, 402);

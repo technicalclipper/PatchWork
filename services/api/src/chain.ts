@@ -287,7 +287,7 @@ export class RpcChain implements ChainReader {
       .addOperation(this.operation(method, ...args))
       .setTimeout(0)
       .build();
-    const sim = await this.server.simulateTransaction(tx);
+    const sim = await withRetry(() => this.server.simulateTransaction(tx));
     if (rpc.Api.isSimulationError(sim)) {
       const code = contractErrorCode(sim.error);
       if (code !== null) throw new ContractError(code);
@@ -394,6 +394,28 @@ export interface ChainWriter {
 
 /** How long a signed transaction stays valid, in seconds of ledger time. */
 export const TX_TIMEOUT = 120;
+
+/**
+ * Retries network failures and RPC server errors (5xx, including Cloudflare's
+ * 52x), which the public testnet RPC returns now and then. Other errors are final.
+ */
+export async function withRetry<T>(fn: () => Promise<T>, attempts = 4, delayMs = 1500): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt >= attempts || !isTransient(error)) throw error;
+      await new Promise((r) => setTimeout(r, delayMs * attempt));
+    }
+  }
+}
+
+function isTransient(error: unknown): boolean {
+  const e = error as { response?: { status?: number }; code?: string; name?: string; message?: string };
+  if (e?.response?.status !== undefined) return e.response.status >= 500;
+  // No response at all: connection reset, timeout, DNS.
+  return e?.name === "TypeError" || e?.code !== undefined || /fetch failed|network|timeout|ECONN|socket/i.test(e?.message ?? "");
+}
 
 export class RpcWriter implements ChainWriter {
   readonly address: string;
