@@ -200,7 +200,11 @@ def run_dashboard(agent, poll_seconds: float, live=None, gpu_cost_per_hour: floa
             self.query_one("#pipeline", Static).update(model.pipeline())
             self.query_one("#trainline", Static).update(model.train_line())
             self.query_one("#bar", ProgressBar).update(progress=model.progress * 100)
-            self.query_one("#spark", Sparkline).data = model.losses or [0.0]
+            spark = self.query_one("#spark", Sparkline)
+            # One value or none draws as a solid block: show the curve once there is one.
+            spark.display = len(model.losses) > 1
+            if spark.display:
+                spark.data = model.losses
 
         def refresh_stats(self) -> None:
             usage = gpu_usage()
@@ -208,7 +212,7 @@ def run_dashboard(agent, poll_seconds: float, live=None, gpu_cost_per_hour: floa
             cost = model.train_seconds / 3600 * gpu_cost_per_hour
             where = f"bounty #{model.bounty}" if model.bounty else "waiting for bounties"
             run = f" · run {model.run}" if model.run else ""
-            sent = f" · {live.sent} events streamed" if live else ""
+            sent = f" · {live.sent} event{'' if live.sent == 1 else 's'} streamed" if live else ""
             self.query_one("#stats", Static).update(f"{gpu} · est. cost ${cost:.2f} · {where}{run}{sent}")
             self.refresh_view()
 
