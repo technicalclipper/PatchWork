@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-export type Role = "posting" | "training";
+import { parseRole, ROLE_KEY, type Role } from "@/lib/prefs";
+
+export type { Role };
 export type Theme = "light" | "dark";
 
 interface AppState {
@@ -33,7 +35,6 @@ export function useApp(): AppState {
   return ctx;
 }
 
-const ROLE_KEY = "patchwork.role";
 const THEME_KEY = "patchwork.theme";
 const WALLET_KEY = "patchwork.wallet";
 
@@ -56,8 +57,13 @@ async function loadKit(theme: Theme, walletId?: string): Promise<Kit> {
   return StellarWalletsKit;
 }
 
-export function Providers({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<Role>("posting");
+const saveRole = (r: Role) => {
+  localStorage.setItem(ROLE_KEY, r);
+  document.cookie = `${ROLE_KEY}=${r}; path=/; max-age=31536000; samesite=lax`;
+};
+
+export function Providers({ children, initialRole }: { children: ReactNode; initialRole?: Role }) {
+  const [role, setRoleState] = useState<Role>(initialRole ?? "posting");
   const [theme, setThemeState] = useState<Theme>("light");
   const [address, setAddress] = useState<string | null>(null);
   const [status, setStatus] = useState<WalletState["status"]>("idle");
@@ -66,8 +72,11 @@ export function Providers({ children }: { children: ReactNode }) {
   const walletId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const r = localStorage.getItem(ROLE_KEY);
-    if (r === "posting" || r === "training") setRoleState(r);
+    const r = parseRole(localStorage.getItem(ROLE_KEY));
+    if (r) {
+      setRoleState(r);
+      if (!document.cookie.includes(`${ROLE_KEY}=`)) saveRole(r); // saved before the cookie existed
+    }
     setThemeState(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
     try {
       const saved = JSON.parse(localStorage.getItem(WALLET_KEY) ?? "null") as { address?: string; walletId?: string } | null;
@@ -83,7 +92,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   const setRole = useCallback((r: Role) => {
     setRoleState(r);
-    localStorage.setItem(ROLE_KEY, r);
+    saveRole(r);
   }, []);
 
   const setTheme = useCallback((t: Theme) => {

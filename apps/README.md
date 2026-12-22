@@ -56,8 +56,8 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/app/tokens.css` | Design tokens |
 | `src/app/page.tsx` | Bounty board |
 | `src/app/bounties/[id]/page.tsx` | Public bounty page |
-| `src/components/providers.tsx` | Role, theme and wallet state (Stellar Wallets Kit, loaded in the browser only) |
-| `src/components/shell.tsx` | Sidebar, role switch, wallet menu, theme toggle |
+| `src/components/providers.tsx` | Role, theme and wallet state (Stellar Wallets Kit, loaded in the browser only). The role is kept in a cookie too, so the server renders the right menu |
+| `src/components/shell.tsx` | Sidebar, role switch, wallet menu, theme toggle; on phones the menu is a row under the header that scrolls sideways. Pages that belong to one role (`/agent/*`; `/create`, `/mine`, `/fixes`, `/payments`) show that role's menu (`lib/prefs.ts`) |
 | `src/components/ui.tsx` | Badges, hashes, amounts, the score scale, empty and error states |
 | `src/app/create/wizard.tsx` | Create bounty wizard |
 | `src/app/fixes/[id]/` | Opening a delivered fix |

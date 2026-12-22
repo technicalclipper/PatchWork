@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shorten } from "@/lib/format";
 import { CopyButton } from "./client";
+import { roleForPath } from "@/lib/prefs";
 import { useApp, type Role } from "./providers";
 
 interface NavItem {
@@ -107,7 +108,12 @@ const NAV: Record<Role, NavItem[]> = {
 
 export function Shell({ children, network }: { children: ReactNode; network: string }) {
   const path = usePathname();
-  const { role, setRole } = useApp();
+  const { role: saved, setRole } = useApp();
+  const role = roleForPath(path) ?? saved;
+  useEffect(() => {
+    const r = roleForPath(path);
+    if (r && r !== saved) setRole(r);
+  }, [path, saved, setRole]);
 
   return (
     <div className="flex min-h-dvh">
@@ -152,7 +158,8 @@ export function Shell({ children, network }: { children: ReactNode; network: str
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/85 px-4 backdrop-blur-md sm:px-8">
+        <div className="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur-md">
+        <header className="flex h-14 items-center gap-2 px-4 sm:gap-3 sm:px-8">
           <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
             <Logo />
           </Link>
@@ -166,6 +173,25 @@ export function Shell({ children, network }: { children: ReactNode; network: str
             <WalletButton />
           </div>
         </header>
+        {/* Below md the sidebar is hidden: the same links, in a row that scrolls sideways. */}
+        <nav className="-mt-1 flex gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:px-8 md:hidden" aria-label="Main">
+          {NAV[role].map((item) => {
+            const active = item.match(path);
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap transition-colors ${
+                  active ? "bg-surface-2 font-medium text-fg" : "text-muted hover:text-fg"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+        </div>
         <main className="flex-1 px-4 py-8 sm:px-8">{children}</main>
       </div>
     </div>
@@ -178,7 +204,7 @@ function RoleSwitch({ role, onChange, compact }: { role: Role; onChange: (r: Rol
     { value: "training", label: "Training" },
   ];
   return (
-    <div role="radiogroup" aria-label="Role" className={`grid grid-cols-2 rounded-md bg-surface-2 p-0.5 ${compact ? "w-44" : ""}`}>
+    <div role="radiogroup" aria-label="Role" className={`grid grid-cols-2 rounded-md bg-surface-2 p-0.5 ${compact ? "w-36 sm:w-44" : ""}`}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -263,11 +289,11 @@ function WalletButton() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex h-8 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm transition-colors hover:border-line-strong"
+        className="inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm transition-colors hover:border-line-strong"
       >
         <span className="size-2 rounded-full bg-ok" aria-hidden />
-        <span className="num">{shorten(wallet.address)}</span>
-        <svg viewBox="0 0 16 16" className="size-3 text-faint" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
+        <span className="num whitespace-nowrap">{shorten(wallet.address)}</span>
+        <svg viewBox="0 0 16 16" className="hidden size-3 text-faint sm:block" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
           <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>

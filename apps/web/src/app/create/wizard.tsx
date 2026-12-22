@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Field, FileDrop, Input, Notice, TextArea, WalletGate, type PickedFile } from "@/components/form";
+import { Button, Field, FileDrop, Input, LoadError, Notice, TextArea, WalletGate, type PickedFile } from "@/components/form";
 import { Funding } from "@/components/funding";
 import { useApp } from "@/components/providers";
 import { createBounty, getLedgerTime, getPublicConfig, uploadFiles, type AccountState, type PublicConfig } from "@/lib/browser";
@@ -180,7 +180,7 @@ function Wizard() {
     }
   };
 
-  if (configError) return <Notice tone="bad" title="Can't load the network settings">{configError}</Notice>;
+  if (configError) return <LoadError message={configError} title="Can't load the network settings" />;
   if (!config) return <div className="h-64 animate-pulse rounded-lg bg-surface-2" />;
   if (phase.at === "done") return <Done id={phase.id} tx={phase.tx} ownerKey={ownerKey!} />;
 

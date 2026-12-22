@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { agentEvents, allBounties, getAgent, liveWatchUrl, type AgentProfile } from "@/lib/browser";
 import { RESULT_LABEL, STAGES, groupRuns, summarizeRun, withBounty, type LiveRow, type RunResult, type RunSummary, type StageState } from "@/lib/runs";
 import type { Bounty } from "@/lib/types";
-import { Button, Input, Notice } from "./form";
+import { Button, Input, LoadError, Notice } from "./form";
 import { useApp } from "./providers";
 import { Badge, Hash } from "./ui";
 
@@ -259,8 +259,11 @@ function merge(a: LiveRow[], b: LiveRow[]): LiveRow[] {
 
 export function AgentError({ data }: { data: AgentData }) {
   if (!data.error) return null;
-  return <Notice tone="bad">{data.error}</Notice>;
+  return <LoadError message={data.error} />;
 }
+
+/** Nothing loaded and an error: show the error alone, not zeros or empty lists. */
+export const loadFailed = (data: AgentData) => !!data.error && !data.profile && data.runs.length === 0;
 
 /* ---------------------------------------------------------------- pieces */
 

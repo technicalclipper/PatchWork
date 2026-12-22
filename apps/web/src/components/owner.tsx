@@ -8,7 +8,7 @@ import { formatAgo, formatAmount, formatBps, formatDate, modelShortName } from "
 import { findOwnerKey } from "@/lib/owner-keys";
 import type { Bounty, ChainEvent } from "@/lib/types";
 import { Countdown } from "./client";
-import { Notice, WalletGate } from "./form";
+import { LoadError, Notice, WalletGate } from "./form";
 import { useApp } from "./providers";
 import { Amount, Badge, EmptyState, Hash, PhaseBadge, Stat } from "./ui";
 
@@ -54,7 +54,7 @@ export function MyBounties() {
 
 function MyBountiesList() {
   const { data, error } = useOwnerData(listOwnerBounties);
-  if (error) return <Notice tone="bad">{error}</Notice>;
+  if (error) return <LoadError message={error} />;
   if (!data) return loading;
   if (data.items.length === 0) {
     return (
@@ -154,7 +154,7 @@ export function DeliveredFixes() {
 
 function FixList() {
   const { data, error } = useOwnerData(listOwnerBounties);
-  if (error) return <Notice tone="bad">{error}</Notice>;
+  if (error) return <LoadError message={error} />;
   if (!data) return loading;
   const settled = data.items.filter((b) => b.status === "settled");
   if (settled.length === 0) {
@@ -203,7 +203,7 @@ const loadPayments = async (owner: string) => {
 
 function PaymentList() {
   const { data, error } = useOwnerData(loadPayments);
-  if (error) return <Notice tone="bad">{error}</Notice>;
+  if (error) return <LoadError message={error} />;
   if (!data) return loading;
   const { events, bounties } = data;
   const title = new Map(bounties.map((b) => [b.id, b.title ?? `Bounty #${b.id}`]));

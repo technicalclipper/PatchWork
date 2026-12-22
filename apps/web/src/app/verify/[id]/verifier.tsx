@@ -155,8 +155,8 @@ export function Verifier({ id }: { id: number }) {
           </ol>
         ) : (
           <ol className="flex flex-col gap-2 px-5 py-4 text-sm">
-            {steps.map((s) => (
-              <li key={s.label} className="flex items-center gap-2.5">
+            {steps.map((s, i) => (
+              <li key={`${i}-${s.label}`} className="flex items-center gap-2.5">
                 <span
                   className={`size-2 rounded-full ${s.state === "done" ? "bg-ok" : s.state === "failed" ? "bg-bad" : "bg-accent"}`}
                   style={s.state === "running" ? { animation: "pulse-dot 1.2s ease-in-out infinite" } : undefined}

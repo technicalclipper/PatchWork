@@ -49,6 +49,9 @@ export function LevelCard({ level, stats }: { level: number; stats: AgentStats }
       <div>
         <div className="eyebrow">Level {level}</div>
         <div className="mt-1 text-xl font-semibold tracking-tight">{levelName(level)}</div>
+        <p className="mt-1.5 text-xs text-muted">
+          {stats.wins} {stats.wins === 1 ? "win" : "wins"} on-chain. Can enter bounties that ask for level {level} or lower.
+        </p>
       </div>
       {next ? (
         <div>

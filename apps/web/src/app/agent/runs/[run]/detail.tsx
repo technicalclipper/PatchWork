@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AgentError, AgentGate, CandidateChart, LossChart, ResultBadge, StagePipeline, useAgentAddress, useAgentData } from "@/components/agent";
+import { AgentError, AgentGate, loadFailed, CandidateChart, LossChart, ResultBadge, StagePipeline, useAgentAddress, useAgentData } from "@/components/agent";
 import { Console } from "@/components/console";
 import { Amount, EmptyState, Hash } from "@/components/ui";
 import { formatBps, formatDate } from "@/lib/format";
@@ -21,6 +21,7 @@ function Body({ runId }: { runId: string }) {
   const data = useAgentData(address);
   const run = data.runs.find((r) => r.run === runId);
   if (!data.loaded && !data.error) return <div className="h-64 animate-pulse rounded-lg bg-surface-2" />;
+  if (loadFailed(data)) return <AgentError data={data} />;
   if (!run) {
     return (
       <EmptyState title="Run not found" action={<Link href="/agent/history" className="text-sm text-accent hover:underline">All runs</Link>}>

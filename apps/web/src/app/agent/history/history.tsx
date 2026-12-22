@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { AgentBar, AgentError, AgentGate, ResultBadge, useAgentAddress, useAgentData } from "@/components/agent";
+import { AgentBar, AgentError, AgentGate, loadFailed, ResultBadge, useAgentAddress, useAgentData } from "@/components/agent";
 import { EmptyState } from "@/components/ui";
 import { formatAmount, formatBps, formatDate, modelShortName } from "@/lib/format";
 import { formatDuration, type RunResult, runTitle } from "@/lib/runs";
@@ -36,6 +36,7 @@ function HistoryBody() {
     <div className="flex flex-col gap-6">
       <AgentBar data={data} />
       <AgentError data={data} />
+      {!loadFailed(data) && (<>
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by result">
         {FILTERS.map((f) => {
           const count = runs.filter((r) => f.match(r.result)).length;
@@ -119,6 +120,7 @@ function HistoryBody() {
           <p className="border-t border-line px-4 py-2.5 text-xs text-muted">* the agent&apos;s own self-check estimate; the hidden-test score replaces it once the evaluator posts one.</p>
         </div>
       )}
+      </>)}
     </div>
   );
 }

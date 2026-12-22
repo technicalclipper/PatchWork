@@ -117,7 +117,7 @@ export function ApiDown({ url }: { url: string }) {
         <span className="font-medium">Can&apos;t reach the Patchwork API</span>
       </div>
       <p className="mt-2 text-sm text-muted">
-        The page reads bounties from <span className="num text-fg-2">{url}</span>. Start it from the repo root, then reload:
+        This page reads its data from <span className="num text-fg-2">{url}</span>. Start it from the repo root, then reload:
       </p>
       <pre className="num mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-2">npm run api</pre>
     </div>

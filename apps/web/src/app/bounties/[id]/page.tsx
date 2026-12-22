@@ -146,10 +146,10 @@ function Hero({
         <p className="mt-1.5 max-w-2xl text-sm text-fg-2">{bounty.spec?.failure ?? "The owner's spec could not be loaded."}</p>
 
         <div className="mt-6">
-          <div className="mb-2 flex items-baseline justify-between text-xs text-muted">
+          <div className="mb-2 flex items-baseline justify-between gap-4 text-xs text-muted">
             <span>Score on the hidden test set{report?.test_total ? ` (${report.test_total} examples)` : ""}</span>
             {featured && featured.regression !== null && (
-              <span>
+              <span className="shrink-0 text-right">
                 General knowledge <span className="num text-fg-2">{formatRegression(featured.regression)}</span>
               </span>
             )}
@@ -199,21 +199,21 @@ function BeforeAfter({ examples, report }: { examples: ReportExample[]; report: 
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-faint">
-            <th className="px-6 py-2 font-normal">Input</th>
-            <th className="w-20 px-2 py-2 font-normal">Correct</th>
-            <th className="w-28 px-2 py-2 font-normal">Base model</th>
-            <th className="w-28 py-2 pr-6 pl-2 font-normal">Fixed</th>
+            <th className="px-4 py-2 font-normal sm:px-6">Input</th>
+            <th className="hidden w-px px-2 py-2 font-normal whitespace-nowrap sm:table-cell">Correct</th>
+            <th className="w-px px-2 py-2 font-normal whitespace-nowrap">Base model</th>
+            <th className="w-px py-2 pr-6 pl-2 font-normal whitespace-nowrap">Fixed</th>
           </tr>
         </thead>
         <tbody>
           {shown.map((e, i) => (
             <tr key={e.id ?? i} className="border-t border-line">
-              <td className="px-6 py-2.5 text-fg-2">&ldquo;{e.input}&rdquo;</td>
-              <td className="num px-2 py-2.5 text-muted">{e.answer}</td>
-              <td className="px-2 py-2.5">
+              <td className="px-4 py-2.5 text-fg-2 sm:px-6">&ldquo;{e.input}&rdquo;</td>
+              <td className="num hidden px-2 py-2.5 whitespace-nowrap text-muted sm:table-cell">{e.answer}</td>
+              <td className="px-2 py-2.5 whitespace-nowrap">
                 <Verdict answer={e.base} right={e.base === e.answer} />
               </td>
-              <td className="py-2.5 pr-6 pl-2">
+              <td className="py-2.5 pr-6 pl-2 whitespace-nowrap">
                 <Verdict answer={e.patched} right={e.patched === e.answer} />
               </td>
             </tr>

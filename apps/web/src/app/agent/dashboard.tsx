@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AgentBar, AgentError, AgentGate, ResultBadge, StagePipeline, useAgentAddress, useAgentData, type AgentData } from "@/components/agent";
+import { AgentBar, AgentError, AgentGate, loadFailed, ResultBadge, StagePipeline, useAgentAddress, useAgentData, type AgentData } from "@/components/agent";
 import { CopyButton } from "@/components/client";
 import { Amount, Badge, Stat } from "@/components/ui";
 import { formatAgo, formatAmount, formatBps, modelShortName } from "@/lib/format";
@@ -23,6 +23,14 @@ function DashboardBody() {
   const data = useAgentData(address);
   const { profile, runs } = data;
   if (!data.loaded && !data.error) return <div className="h-64 animate-pulse rounded-lg bg-surface-2" />;
+  if (loadFailed(data)) {
+    return (
+      <div className="flex flex-col gap-8">
+        <AgentBar data={data} />
+        <AgentError data={data} />
+      </div>
+    );
+  }
 
   const active = runs.filter((r) => r.result === "active" || r.result === "waiting");
   const finished = runs.filter((r) => !(r.result === "active" || r.result === "waiting") && r.bountyId !== null);

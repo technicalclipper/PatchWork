@@ -38,7 +38,7 @@ function LiveBody() {
       <AgentBar data={data} />
       <AgentError data={data} />
       {data.runs.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Runs">
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Runs">
           {data.runs.slice(0, 6).map((r) => (
             <button
               key={r.run}
@@ -46,7 +46,7 @@ function LiveBody() {
               role="tab"
               aria-selected={!showAll && run?.run === r.run}
               onClick={() => setPicked(r.run)}
-              className={`flex h-8 items-center gap-2 rounded-md border px-3 text-sm transition-colors ${
+              className={`flex h-8 shrink-0 items-center gap-2 rounded-md border px-3 text-sm whitespace-nowrap transition-colors ${
                 !showAll && run?.run === r.run ? "border-line-strong bg-surface font-medium" : "border-transparent text-muted hover:text-fg"
               }`}
             >
@@ -60,7 +60,7 @@ function LiveBody() {
             role="tab"
             aria-selected={showAll}
             onClick={() => setPicked("*")}
-            className={`h-8 rounded-md border px-3 text-sm ${showAll ? "border-line-strong bg-surface font-medium" : "border-transparent text-muted hover:text-fg"}`}
+            className={`h-8 shrink-0 rounded-md border px-3 text-sm whitespace-nowrap ${showAll ? "border-line-strong bg-surface font-medium" : "border-transparent text-muted hover:text-fg"}`}
           >
             Everything
           </button>

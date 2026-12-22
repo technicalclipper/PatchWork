@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { ApiDown } from "./ui";
 import { useApp } from "./providers";
 
 export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string }) {
@@ -46,6 +47,19 @@ export function Button({ variant = "primary", className = "", ...props }: Button
       {...props}
       className={`inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 ${VARIANT[variant]} ${className}`}
     />
+  );
+}
+
+const OFFLINE = /^can't reach the Patchwork API at (\S+)$/;
+
+/** A failed load: the "API offline" card when the API is down, otherwise the message. */
+export function LoadError({ message, title }: { message: string; title?: string }) {
+  const offline = OFFLINE.exec(message);
+  if (offline) return <ApiDown url={offline[1]!} />;
+  return (
+    <Notice tone="bad" title={title}>
+      {message}
+    </Notice>
   );
 }
 
