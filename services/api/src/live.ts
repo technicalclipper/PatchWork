@@ -231,6 +231,8 @@ export function attachLive(server: Server, hub: LiveHub, log: (message: string) 
   const alive = new WeakSet<WebSocket>();
 
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // A client that drops the connection (ECONNRESET) must not crash the server.
+    socket.on("error", () => socket.destroy());
     const match = LIVE_PATH.exec(new URL(req.url ?? "/", "http://localhost").pathname);
     const agent = match?.[1];
     if (!match || !agent || !StrKey.isValidEd25519PublicKey(agent)) {
@@ -238,6 +240,7 @@ export function attachLive(server: Server, hub: LiveHub, log: (message: string) 
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on("error", (e) => log(`live socket error: ${e.message}`));
       alive.add(ws);
       ws.on("pong", () => alive.add(ws));
       if (match[2]) handlePublisher(ws, agent);

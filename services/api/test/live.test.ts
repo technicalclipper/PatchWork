@@ -77,8 +77,17 @@ describe("live websocket", () => {
     server.close();
   });
 
+  /** Closes a client socket and waits until it is closed, so nothing is left for the next test. */
+  const shut = (ws: WebSocket) =>
+    new Promise<void>((resolve) => {
+      if (ws.readyState === WebSocket.CLOSED) return resolve();
+      ws.once("close", () => resolve());
+      ws.close();
+    });
+
   function viewer(address: string): Promise<{ ws: WebSocket; messages: any[] }> {
     const ws = new WebSocket(`${url.replace("http", "ws")}/live/${address}`);
+    ws.on("error", () => {});
     const messages: any[] = [];
     ws.on("message", (d) => messages.push(JSON.parse(String(d))));
     return new Promise((resolve) => ws.on("open", () => resolve({ ws, messages })));
@@ -102,13 +111,15 @@ describe("live websocket", () => {
     // Viewers hear the runner arrive and leave.
     assert.equal(messages[0].online, false);
     await until(() => messages.some((m) => m.type === "presence" && m.online === true));
-    pub.close();
+    pub.on("error", () => {});
+    await shut(pub);
     await until(() => messages.some((m) => m.type === "presence" && m.online === false));
-    view.close();
+    await shut(view);
   });
 
   test("a wrong signature is refused", async () => {
     const ws = new WebSocket(`${url.replace("http", "ws")}/live/${agent.publicKey()}/publish`);
+    ws.on("error", () => {});
     const closed = new Promise<number>((resolve) => ws.on("close", (code) => resolve(code)));
     ws.on("message", (d) => {
       const m = JSON.parse(String(d));
@@ -122,11 +133,12 @@ describe("live websocket", () => {
     const { ws, messages } = await viewer(agent.publicKey());
     ws.send(JSON.stringify({ type: "think", msg: "spoof" }));
     await until(() => messages.some((m) => m.type === "error"));
-    ws.close();
+    await shut(ws);
   });
 
   test("unknown paths are refused", async () => {
     const ws = new WebSocket(`${url.replace("http", "ws")}/live/not-an-address`);
     await new Promise<void>((resolve) => ws.on("error", () => resolve()));
+    await shut(ws);
   });
 });
