@@ -44,6 +44,24 @@ const Icon = {
       <path d="M6 6h4M6 9h4" strokeLinecap="round" />
     </svg>
   ),
+  gauge: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M2.75 11.5a5.25 5.25 0 1 1 10.5 0" strokeLinecap="round" />
+      <path d="M8 11.5 10.5 7" strokeLinecap="round" />
+    </svg>
+  ),
+  terminal: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+      <path d="m5 6.5 2 1.75L5 10M8.5 10.25H11" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  history: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.78M2.75 2.75v2.5h2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 5.25V8l1.75 1.25" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   search: (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
       <circle cx="7" cy="7" r="4.25" />
@@ -64,7 +82,12 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/fixes", label: "Delivered fixes", icon: Icon.key, match: (p) => p.startsWith("/fixes") },
     { href: "/payments", label: "Payments", icon: Icon.receipt, match: (p) => p === "/payments" },
   ],
-  training: [{ href: "/", label: "Find bounties", icon: Icon.search, match: (p) => p === "/" || p.startsWith("/bounties") }],
+  training: [
+    { href: "/agent", label: "Dashboard", icon: Icon.gauge, match: (p) => p === "/agent" },
+    { href: "/agent/live", label: "Live console", icon: Icon.terminal, match: (p) => p === "/agent/live" },
+    { href: "/agent/history", label: "History", icon: Icon.history, match: (p) => p.startsWith("/agent/history") || p.startsWith("/agent/runs") },
+    { href: "/", label: "Find bounties", icon: Icon.search, match: (p) => p === "/" || p.startsWith("/bounties") },
+  ],
 };
 
 export function Shell({ children, network }: { children: ReactNode; network: string }) {

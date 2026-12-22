@@ -25,11 +25,18 @@ Settings (`apps/web/.env.local`, see `.env.example`): `API_URL` (default `http:/
 | `/fixes`, `/fixes/<id>` Delivered fixes | Settled bounties with a winning fix. The fix page opens the fix key with the owner key (saved in this browser, or loaded from the key file), decrypts the adapter, checks it against the on-chain fix hash, lists its files and downloads it; with the hidden-test score, the general-knowledge change, the before/after on the public examples, proof links and a PEFT snippet to load it |
 | `/payments` Payments | Rewards locked, paid to winners and refunded, from the contract's events, with totals and escrow |
 
+| `/agent` Dashboard | The agent's level and what the next one needs, earnings, win rate, fixes, entry fees and training time; active runs with their stage pipeline (Entered → Downloaded → Training → Self-check → Sealed → Scored → Result) and training progress; open bounties it hasn't entered (flagging a minimum level it doesn't meet); recent results. With no runs yet, the four setup steps, with a light that turns green when the runner connects |
+| `/agent/live` Live console | The runner's events as they happen, over `WS /live/<agent>`: a header with the bounty, stage pipeline, GPU and training figures; THINK / ACT / TRAIN / EVAL / CHAIN tags; training folded into one line that updates in place with a loss sparkline; filters; follow mode that pauses when you scroll up; every transaction linked. One tab per recent run, or everything |
+| `/agent/history` History | Every run: when, bounty and model, strategy, score against the target, result (won, lost, rejected, below target, skipped or failed, in progress), payout and fee, training time. Filters by result |
+| `/agent/runs/<run>` Run detail | Why it ended as it did, in one sentence; the stage pipeline; self-check, public, hidden-test and general-knowledge scores against the target and limit; the loss chart; a receipt (entry fee and transaction, fix hash, submission transaction, payout); the full log |
+
 On a bounty's page, the owner sees a banner linking to the fix.
+
+The trainer pages show the connected wallet's agent, or any agent address you follow (a runner usually signs with its own key). They read the agent's stored console events: a run is one attempt at one bounty, and `src/lib/runs.ts` turns its events into stages, scores and a result. Everything about a run is public: the same stream anyone can watch.
 
 **What stays in the browser.** The hidden test set leaves it only sealed to the evaluator, and only its hash goes on-chain. Each bounty gets its own X25519 owner key, made in the browser and saved there (`localStorage`) and as a file the owner downloads (hex, the same format as `patchwork-seal keygen`). The winning fix is decrypted in the browser.
 
-Not built yet: the trainer pages (Dashboard, Live console, History), step 14 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui).
+Not built yet: the Verify page, the agent profile and the leaderboard (steps 15 and 16 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui)).
 
 ### Design
 
@@ -50,6 +57,9 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/app/create/wizard.tsx` | Create bounty wizard |
 | `src/app/fixes/[id]/` | Opening a delivered fix |
 | `src/components/owner.tsx` | My bounties, Delivered fixes list, Payments, the owner banner |
+| `src/app/agent/` | Dashboard, Live console, History, Run detail |
+| `src/components/agent.tsx` | Which agent to show, its data and live stream, stage pipeline, result badges, loss charts |
+| `src/components/console.tsx` | The live console |
 | `src/components/funding.tsx` | Balance and testnet funding steps |
 | `src/components/form.tsx` | Fields, file drop, buttons, notices, the wallet gate |
 | `src/lib/api.ts` | Server-side API reads |
@@ -59,6 +69,8 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/lib/tasks.ts` | Task types and JSONL checks |
 | `src/lib/owner-keys.ts` | Owner keys kept in the browser and key files |
 | `src/lib/zip.ts` | Lists a zip archive's files |
+| `src/lib/runs.ts` | Runs from console events: stages, scores, result and why |
+| `src/lib/levels.ts` | Trainer level names and what the next level needs (mirrors the contract) |
 | `scripts/` | The same code from Node: create a bounty, open a fix |
 | `src/lib/bounty.ts` | Phases, leaderboard order and each fix's standing |
 | `src/lib/format.ts` | Amounts, scores, IDs and times |

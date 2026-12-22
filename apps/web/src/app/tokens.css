@@ -34,6 +34,14 @@
   --term-bg: #111113;
   --term-fg: #d9d9d6;
   --term-muted: #75746f;
+  --term-line: #26262a;
+  /* Event tags: muted, one hue each. */
+  --term-think: #b69cf0;
+  --term-act: #a9a8a2;
+  --term-train: #7fa8f5;
+  --term-eval: #e3b25f;
+  --term-chain: #5ec58c;
+  --term-error: #f07a7a;
 
   --shadow-sm: 0 1px 2px rgb(20 20 18 / 0.05);
   --shadow-md: 0 1px 2px rgb(20 20 18 / 0.04), 0 4px 16px rgb(20 20 18 / 0.06);
@@ -91,6 +99,13 @@
   --color-term-bg: var(--term-bg);
   --color-term-fg: var(--term-fg);
   --color-term-muted: var(--term-muted);
+  --color-term-line: var(--term-line);
+  --color-term-think: var(--term-think);
+  --color-term-act: var(--term-act);
+  --color-term-train: var(--term-train);
+  --color-term-eval: var(--term-eval);
+  --color-term-chain: var(--term-chain);
+  --color-term-error: var(--term-error);
 
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;

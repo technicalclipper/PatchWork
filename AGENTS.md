@@ -107,9 +107,9 @@ bash demo/scripts/testnet-smoke.sh
 | Web tests and build | `npm run test:web` (includes cross-checks against the Python sealing code) and `npm run web:build` |
 | Create a bounty with the web app's code, no browser | `node apps/web/scripts/create-bounty.ts --fresh` (new funded account) or `--owner pw-owner` |
 | Open a delivered fix with the web app's code | `node apps/web/scripts/open-fix.ts <bounty> <owner key file> [out.zip]` |
+| Watch the live console with sample events | Open http://localhost:3000/agent/live (Training role, following the agent), then `node services/api/src/cli.ts live-demo --as pw-agent --interval 2500` |
 | Agent: train offline | `uv run patchwork-agent train --spec demo/bounty/spec.json` (no chain or API; about 2 min on an RTX 3060) |
 | Agent tests | `uv run pytest agent/tests` |
-| Web app: trainer pages | _step 14_ |
 
 ## Environment variables
 

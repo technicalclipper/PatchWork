@@ -8,6 +8,7 @@ import { useApp } from "@/components/providers";
 import { createBounty, getLedgerTime, getPublicConfig, uploadFiles, type AccountState, type PublicConfig } from "@/lib/browser";
 import { percentToBps, prepareBounty, toUnits, type Prepared } from "@/lib/create";
 import { formatAmount, formatBps } from "@/lib/format";
+import { LEVELS } from "@/lib/levels";
 import { downloadKeyFile, saveOwnerKey } from "@/lib/owner-keys";
 import { generateOwnerKey, type OwnerKey } from "@/lib/seal";
 import { labelCounts, parseJsonl, TASKS, type TaskType } from "@/lib/tasks";
@@ -328,9 +329,9 @@ function Wizard() {
                   onChange={(e) => setMinLevel(Number(e.target.value))}
                   className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm hover:border-line-strong"
                 >
-                  {[0, 1, 2, 3, 4, 5].map((l) => (
-                    <option key={l} value={l}>
-                      {l === 0 ? "Anyone" : `Level ${l}`}
+                  {LEVELS.map((l) => (
+                    <option key={l.level} value={l.level}>
+                      {l.level === 0 ? "Anyone" : `${l.name} (${l.wins}+ wins)`}
                     </option>
                   ))}
                 </select>

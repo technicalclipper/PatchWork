@@ -6,7 +6,9 @@
 import { Asset, BASE_FEE, contract, Horizon, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { sha256Hex } from "./seal.ts";
-import type { Bounty, BountyDetail, ChainEvent } from "./types.ts";
+import type { AgentStats } from "./levels.ts";
+import type { LiveRow } from "./runs.ts";
+import type { Bounty, BountyDetail, ChainEvent, Entry, Submission } from "./types.ts";
 
 export const PUBLIC_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787").replace(/\/$/, "");
 
@@ -234,4 +236,34 @@ export async function ownerMoneyEvents(owner: string): Promise<ChainEvent[]> {
 
 export async function getBountyDetail(id: number): Promise<BountyDetail> {
   return api(`/bounties/${id}`);
+}
+
+// ---- trainer pages ----------------------------------------------------------
+
+export interface AgentProfile {
+  address: string;
+  online: boolean;
+  level: number;
+  stats: AgentStats;
+  submissions: Submission[];
+  entries: Entry[];
+}
+
+export const getAgent = (address: string) => api<AgentProfile>(`/agents/${encodeURIComponent(address)}`);
+
+/** The agent's stored console events, oldest first (the latest `limit`). */
+export async function agentEvents(address: string, q: { run?: string; limit?: number } = {}): Promise<LiveRow[]> {
+  const params = new URLSearchParams({ limit: String(q.limit ?? 1000) });
+  if (q.run) params.set("run", q.run);
+  const { items } = await api<{ items: LiveRow[] }>(`/agents/${encodeURIComponent(address)}/live?${params}`);
+  return items;
+}
+
+export async function allBounties(): Promise<{ items: Bounty[]; now: number }> {
+  return api(`/bounties?status=all&sort=newest&limit=100`);
+}
+
+/** The relay's WebSocket URL for watching an agent. */
+export function liveWatchUrl(address: string): string {
+  return `${PUBLIC_API_URL.replace(/^http/, "ws")}/live/${address}`;
 }
