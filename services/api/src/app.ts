@@ -13,6 +13,7 @@ import { ContractError, type AgentStats, type ChainConfig, type ChainReader, typ
 import { effectiveStatus, type BountyRow, type Db } from "./db.ts";
 import type { EntryGate } from "./entry.ts";
 import { FaucetError, type Faucet } from "./faucet.ts";
+import type { LiveHub } from "./live.ts";
 import type { Indexer } from "./indexer.ts";
 import { contentTypeFor, KINDS, Storage, StorageError, UPLOAD_TTL_SECONDS, type KindName } from "./storage.ts";
 
@@ -27,6 +28,8 @@ export interface AppDeps {
   entry?: EntryGate | undefined;
   /** Testnet token faucet; missing when FAUCET_SECRET is not set. */
   faucet?: Faucet | undefined;
+  /** The live relay, for runner presence. */
+  live?: Pick<LiveHub, "online"> | undefined;
   settings: {
     publicUrl: string;
     webOrigin: string;
@@ -133,7 +136,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 export function createApp(deps: AppDeps): Hono {
-  const { db, chain, indexer, storage, settings } = deps;
+  const { db, chain, indexer, storage, settings, live } = deps;
   const app = new Hono();
 
   const fileUrl = (uri: string): string | null => {
@@ -308,6 +311,7 @@ export function createApp(deps: AppDeps): Hono {
     }
     return c.json({
       address,
+      online: live?.online(address) ?? false,
       level: cached.level,
       stats: cached.stats,
       submissions: db.agentSubmissions(address).map(submissionView),

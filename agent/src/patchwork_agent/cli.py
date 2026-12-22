@@ -146,7 +146,10 @@ def cmd_run(args, settings: Settings) -> int:
     agent, live = build_agent(settings, args.rules, live=not args.no_live, submit=not args.no_submit)
     gpu = agent.gpu.label if agent.gpu else "no GPU"
     agent.events.status(
-        f"Agent {agent.address} on {gpu}. Strategies: {', '.join(s.name for s in agent.strategies) or 'none'}"
+        f"Agent {agent.address} on {gpu}. Strategies: {', '.join(s.name for s in agent.strategies) or 'none'}",
+        gpu=agent.gpu.name if agent.gpu else None,
+        vram_gb=round(agent.gpu.vram_gb, 1) if agent.gpu else None,
+        strategies=", ".join(s.name for s in agent.strategies),
     )
     try:
         if args.bounty:

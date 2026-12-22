@@ -99,7 +99,11 @@ describe("live websocket", () => {
     const ev = messages.find((m) => m.type === "event").event;
     assert.equal(ev.type, "train");
     assert.equal(ev.data.progress, 0.3);
+    // Viewers hear the runner arrive and leave.
+    assert.equal(messages[0].online, false);
+    await until(() => messages.some((m) => m.type === "presence" && m.online === true));
     pub.close();
+    await until(() => messages.some((m) => m.type === "presence" && m.online === false));
     view.close();
   });
 

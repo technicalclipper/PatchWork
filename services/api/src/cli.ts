@@ -6,7 +6,7 @@
  *   sync                        copy contract state and events into the database once, then exit
  *   seed-demo                   put the demo bounty's spec and public examples into storage
  *   enter <bounty> [--as id]    pay a bounty's entry fee over x402 as an agent (default pw-agent)
- *   live-demo [--as id]         publish a few sample console events as an agent
+ *   live-demo [--as id] [--interval ms]  publish a few sample console events as an agent
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import type { Server } from "node:http";
@@ -111,7 +111,7 @@ async function runServe(settings: Settings): Promise<void> {
   await warnOnClockDrift(deps.chain).catch((error: unknown) => log(`could not read ledger time: ${describeError(error)}`));
   const entry = await buildEntryGate(settings, deps.chain, deps.db, deps.indexer);
   const faucet = await buildFaucet(settings);
-  const app = createApp({ ...deps, entry, faucet, settings });
+  const app = createApp({ ...deps, entry, faucet, live: hub, settings });
   const controller = new AbortController();
   const indexing = deps.indexer.run(controller.signal);
   const server = serve({ fetch: app.fetch, port: settings.port }, (info) => {
@@ -177,7 +177,8 @@ async function runEnter(settings: Settings, args: string[]): Promise<void> {
 }
 
 async function runLiveDemo(settings: Settings, args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { as: { type: "string", default: "pw-agent" } } });
+  const { values } = parseArgs({ args, options: { as: { type: "string", default: "pw-agent" }, interval: { type: "string", default: "300" } } });
+  const interval = Math.max(0, Number(values.interval) || 0);
   const keypair = await resolveKeypair(values.as);
   const ws = await openLive(settings.publicUrl, keypair);
   const run = `r_${Date.now().toString(36)}`;
@@ -189,7 +190,7 @@ async function runLiveDemo(settings: Settings, args: string[]): Promise<void> {
   ];
   for (const event of events) {
     ws.send(JSON.stringify(event));
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, interval));
   }
   ws.close();
   log(`published ${events.length} events as ${keypair.publicKey()} (run ${run})`);

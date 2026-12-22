@@ -114,6 +114,8 @@ interface Challenge {
 export class LiveHub {
   private readonly db: Db;
   private readonly viewers = new Map<string, Set<Viewer>>();
+  /** Authenticated runner connections per agent. */
+  private readonly publishers = new Map<string, number>();
 
   constructor(db: Db) {
     this.db = db;
@@ -125,7 +127,9 @@ export class LiveHub {
     let set = this.viewers.get(agent);
     if (!set) this.viewers.set(agent, (set = new Set()));
     set.add(viewer);
-    viewer.send(JSON.stringify({ type: "hello", agent, history: this.db.liveEvents(agent, { limit: HISTORY_ON_CONNECT }) }));
+    viewer.send(
+      JSON.stringify({ type: "hello", agent, online: this.online(agent), history: this.db.liveEvents(agent, { limit: HISTORY_ON_CONNECT }) }),
+    );
     return () => {
       set.delete(viewer);
       if (set.size === 0) this.viewers.delete(agent);
@@ -134,6 +138,24 @@ export class LiveHub {
 
   viewerCount(agent: string): number {
     return this.viewers.get(agent)?.size ?? 0;
+  }
+
+  // ---- presence -------------------------------------------------------------
+
+  /** True while the agent's runner is connected and authenticated. */
+  online(agent: string): boolean {
+    return (this.publishers.get(agent) ?? 0) > 0;
+  }
+
+  /** Records a runner connecting (true) or leaving (false) and tells the viewers. */
+  presence(agent: string, connected: boolean): void {
+    const before = this.online(agent);
+    const count = Math.max(0, (this.publishers.get(agent) ?? 0) + (connected ? 1 : -1));
+    if (count === 0) this.publishers.delete(agent);
+    else this.publishers.set(agent, count);
+    if (this.online(agent) === before) return;
+    const message = JSON.stringify({ type: "presence", online: this.online(agent), at: Date.now() });
+    for (const viewer of this.viewers.get(agent) ?? []) viewer.send(message);
   }
 
   // ---- publishing -----------------------------------------------------------
@@ -253,6 +275,7 @@ export function attachLive(server: Server, hub: LiveHub, log: (message: string) 
         }
         authed = true;
         clearTimeout(authTimer);
+        hub.presence(agent, true);
         log(`live: ${agent.slice(0, 6)}… publishing`);
         send(ws, { type: "ready", viewers: hub.viewerCount(agent) });
         return;
@@ -264,7 +287,10 @@ export function attachLive(server: Server, hub: LiveHub, log: (message: string) 
       const result = hub.publish(agent, message);
       if ("error" in result) send(ws, { type: "error", error: result.error });
     });
-    ws.on("close", () => clearTimeout(authTimer));
+    ws.on("close", () => {
+      clearTimeout(authTimer);
+      if (authed) hub.presence(agent, false);
+    });
   }
 
   // Drop connections that stop answering pings.
