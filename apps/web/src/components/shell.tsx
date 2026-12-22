@@ -44,6 +44,11 @@ const Icon = {
       <path d="M6 6h4M6 9h4" strokeLinecap="round" />
     </svg>
   ),
+  trophy: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M5 2.75h6v3.5a3 3 0 0 1-6 0v-3.5ZM5 4H2.75v.75A2.25 2.25 0 0 0 5 7M11 4h2.25v.75A2.25 2.25 0 0 1 11 7M8 9.25v2.5M5.5 13.25h5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   gauge: (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
       <path d="M2.75 11.5a5.25 5.25 0 1 1 10.5 0" strokeLinecap="round" />
@@ -81,12 +86,14 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/mine", label: "My bounties", icon: Icon.stack, match: (p) => p === "/mine" },
     { href: "/fixes", label: "Delivered fixes", icon: Icon.key, match: (p) => p.startsWith("/fixes") },
     { href: "/payments", label: "Payments", icon: Icon.receipt, match: (p) => p === "/payments" },
+    { href: "/agents", label: "Leaderboard", icon: Icon.trophy, match: (p) => p.startsWith("/agents") },
   ],
   training: [
     { href: "/agent", label: "Dashboard", icon: Icon.gauge, match: (p) => p === "/agent" },
     { href: "/agent/live", label: "Live console", icon: Icon.terminal, match: (p) => p === "/agent/live" },
     { href: "/agent/history", label: "History", icon: Icon.history, match: (p) => p.startsWith("/agent/history") || p.startsWith("/agent/runs") },
     { href: "/", label: "Find bounties", icon: Icon.search, match: (p) => p === "/" || p.startsWith("/bounties") },
+    { href: "/agents", label: "Leaderboard", icon: Icon.trophy, match: (p) => p.startsWith("/agents") },
   ],
 };
 

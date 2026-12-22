@@ -32,7 +32,17 @@ export interface WizardInput {
   entryFee: bigint;
   durationSeconds: number;
   minLevel: number;
+  /** The kind of fix accepted. */
+  deliverable: Deliverable;
 }
+
+export type Deliverable = "lora_adapter" | "config_patch" | "any";
+
+export const DELIVERABLES: { id: Deliverable; label: string; hint: string }[] = [
+  { id: "lora_adapter", label: "LoRA adapter", hint: "Trained weights, a few MB. Load on top of the base model." },
+  { id: "config_patch", label: "Config patch", hint: "A system prompt and worked examples. No weight change, a few KB." },
+  { id: "any", label: "Either", hint: "Whichever scores best wins." },
+];
 
 export interface Prepared {
   ownerKey: OwnerKey;
@@ -69,7 +79,7 @@ export async function prepareBounty(input: WizardInput, evaluatorSealKey: string
     data: { public_examples: publicUri, train_pool: trainUri, regression: REGRESSION_SET },
     target_score_bps: input.targetBps,
     max_regression_bps: input.maxRegressionBps,
-    deliverable: "lora_adapter",
+    deliverable: input.deliverable,
     // Only the evaluator can open this: salt then test set, sealed to its key.
     hidden_test: { sealed: sealedUri, examples: input.hiddenCount },
     scoring:

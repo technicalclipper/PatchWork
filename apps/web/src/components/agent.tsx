@@ -1,6 +1,7 @@
 "use client";
 
 import { StrKey } from "@stellar/stellar-sdk";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { agentEvents, allBounties, getAgent, liveWatchUrl, type AgentProfile } from "@/lib/browser";
 import { RESULT_LABEL, STAGES, groupRuns, summarizeRun, withBounty, type LiveRow, type RunResult, type RunSummary, type StageState } from "@/lib/runs";
@@ -113,6 +114,11 @@ export function AgentBar({ data }: { data: AgentData }) {
         </form>
       ) : (
         <span className="flex gap-3 text-xs">
+          {address && (
+            <Link href={`/agents/${address}`} className="text-accent hover:underline">
+              Public profile
+            </Link>
+          )}
           <button type="button" className="text-accent hover:underline" onClick={() => setEditing(true)}>
             Follow another agent
           </button>
@@ -357,5 +363,32 @@ export function LossChart({ values, steps }: { values: number[]; steps: number |
         {steps ? `step ${steps}` : "end"}
       </text>
     </svg>
+  );
+}
+
+/** Prompt search: each candidate's score on the search set, best highlighted, with the target. */
+export function CandidateChart({ candidates, target }: { candidates: { label: string; score: number }[]; target: number | null }) {
+  if (candidates.length === 0) return <p className="text-sm text-muted">No candidates scored.</p>;
+  const best = Math.max(...candidates.map((c) => c.score));
+  const bestIndex = candidates.findIndex((c, i) => c.score === best && i > 0);
+  return (
+    <ol className="flex flex-col gap-1.5 text-xs">
+      {candidates.map((c, i) => (
+        <li key={i} className="grid grid-cols-[9rem_minmax(0,1fr)_3.5rem] items-center gap-3">
+          <span className={`truncate ${i === bestIndex ? "font-medium text-fg" : "text-muted"}`} title={c.label}>
+            {i === 0 ? "Unchanged model" : c.label}
+          </span>
+          <span className="relative h-2.5 rounded-sm bg-surface-2">
+            <span
+              className={`absolute inset-y-0 left-0 rounded-sm ${i === bestIndex ? "bg-accent" : i === 0 ? "bg-faint" : "bg-accent/35"}`}
+              style={{ width: `${c.score / 100}%` }}
+            />
+            {target !== null && <span className="absolute -inset-y-1 w-px bg-fg/60" style={{ left: `${target / 100}%` }} title={`Target ${(target / 100).toFixed(1)}%`} />}
+          </span>
+          <span className={`num text-right ${i === bestIndex ? "font-medium" : "text-muted"}`}>{(c.score / 100).toFixed(1)}%</span>
+        </li>
+      ))}
+      {target !== null && <li className="mt-1 text-faint">The line marks the target, {(target / 100).toFixed(1)}%. Scores are on part of the training pool.</li>}
+    </ol>
   );
 }

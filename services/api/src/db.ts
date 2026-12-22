@@ -3,6 +3,7 @@
  * The chain is the source of truth: rows are only ever written from values
  * read back from the contract or from its events.
  */
+import type { RepBounty, ReputationInput } from "./reputation.ts";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -445,6 +446,34 @@ export class Db {
         closedAt: String(r.closed_at),
       }),
     );
+  }
+
+  /** Everything reputation is computed from (see reputation.ts). */
+  reputationInput(): ReputationInput {
+    const bounties = new Map<number, RepBounty>();
+    for (const r of this.sql
+      .prepare("SELECT id, owner, reward, target_score, deadline, status, winner, title, task FROM bounties")
+      .all() as Row[]) {
+      bounties.set(Number(r.id), {
+        id: Number(r.id),
+        owner: String(r.owner),
+        reward: String(r.reward),
+        targetScore: Number(r.target_score),
+        deadline: Number(r.deadline),
+        status: r.status as RepBounty["status"],
+        winner: r.winner === null ? null : Number(r.winner),
+        title: r.title === null ? null : String(r.title),
+        task: r.task === null ? null : String(r.task),
+      });
+    }
+    const submissions = new Map<number, ChainSubmission[]>();
+    for (const id of bounties.keys()) submissions.set(id, this.submissions(id));
+    return { bounties, submissions, entries: this.entries({}) };
+  }
+
+  /** Every agent that entered or submitted to any bounty. */
+  agentAddresses(): string[] {
+    return (this.sql.prepare("SELECT agent FROM entries UNION SELECT agent FROM submissions").all() as Row[]).map((r) => String(r.agent));
   }
 
   reveal(bountyId: number): ChainReveal | null {

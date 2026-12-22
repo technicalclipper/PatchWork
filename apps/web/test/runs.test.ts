@@ -98,3 +98,30 @@ test("levels explain what the next one needs", async () => {
   assert.deepEqual(lowRate?.needs, ["win rate 25% (now 20%)"]);
   assert.equal(nextLevel(4, stats), null);
 });
+
+test("reads patch.json out of a fix archive packed by patchwork-seal", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { listZip, readZipFile } = await import("../src/lib/zip.ts");
+  const zip = new Uint8Array(readFileSync(new URL("./fixtures/config-patch-fix.zip", import.meta.url)));
+  assert.deepEqual(listZip(zip).map((f) => f.name), ["README.md", "patch.json"]);
+  const patch = JSON.parse(new TextDecoder().decode(readZipFile(zip, "patch.json")!));
+  assert.equal(patch.type, "config_patch");
+  assert.match(patch.system_prompt, /real newspaper/);
+  assert.equal(readZipFile(zip, "missing.json"), null);
+});
+
+test("prompt search runs report candidates instead of a loss", async () => {
+  const { summarizeRun } = await import("../src/lib/runs.ts");
+  const s = summarizeRun("r9", [
+    ev(1, "think", { msg: "Strategy prompt-fewshot: prompt_search on Qwen/Qwen2.5-0.5B-Instruct. Target 80.00%, regression limit 2.00%" }, "r9"),
+    ev(2, "act", { msg: "Prompt search: 4 system prompts, then 4 sets" }, "r9"),
+    ev(3, "train", { progress: 0.5, step: 1, steps: 2, score: 5366, best: 5366, candidate: "no system prompt" }, "r9"),
+    ev(4, "train", { progress: 1, step: 2, steps: 2, score: 5333, best: 5366, candidate: "system prompt 1" }, "r9"),
+    ev(5, "act", { msg: "Config patch saved: system prompt 1, 53.3% on the search set (0.3 KB) after 101s" }, "r9"),
+  ], 10_000);
+  assert.equal(s.method, "prompt_search");
+  assert.deepEqual(s.training?.candidates.map((c) => c.label), ["no system prompt", "system prompt 1"]);
+  assert.equal(s.training?.best, 5366);
+  assert.equal(s.training?.seconds, 101);
+  assert.equal(s.stages.training, "done");
+});

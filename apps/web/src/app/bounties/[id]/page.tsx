@@ -8,6 +8,7 @@ import { API_URL, ApiUnavailable, getBounty, getConfig, getReport } from "@/lib/
 import { leaderboard, phase, standingNote, taskLabel, type Phase, type Ranked } from "@/lib/bounty";
 import { formatAgo, formatBps, formatDate, formatRegression, modelName, shorten } from "@/lib/format";
 import { OwnerPanel } from "@/components/owner";
+import { AgentLink } from "@/components/reputation";
 import type { BountyDetail, ChainEvent, Config, ReportExample, ScoreReport } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -138,7 +139,7 @@ function Hero({
           <h2 className="text-lg font-semibold">{title}</h2>
           {featured && (
             <span className="text-sm text-muted">
-              Fix #{featured.id} by <Hash value={featured.agent} />
+              Fix #{featured.id} by <AgentLink address={featured.agent} />
             </span>
           )}
         </div>
@@ -287,7 +288,7 @@ function Leaderboard({ bounty, board, phase: p, now }: { bounty: BountyDetail; b
                 <tr key={s.id} className={`border-b border-line last:border-0 ${s.standing === "winner" ? "bg-ok-soft/40" : ""}`}>
                   <td className="num px-4 py-3 text-muted">{s.rank ?? "–"}</td>
                   <td className="px-2 py-3">
-                    <Hash value={s.agent} />
+                    <AgentLink address={s.agent} />
                     <div className="mt-0.5 text-xs text-faint">
                       fix <span className="num">{shorten(s.fixHash, 6, 4)}</span>
                     </div>
@@ -516,7 +517,7 @@ function SpecCard({ bounty }: { bounty: BountyDetail }) {
         <Row label="Scorer">
           <span className="num text-xs">{spec.scorer}</span>
         </Row>
-        <Row label="Deliverable">{spec.deliverable === "lora_adapter" ? "LoRA adapter" : (spec.deliverable ?? "—")}</Row>
+        <Row label="Kind of fix">{({ lora_adapter: "LoRA adapter", config_patch: "Config patch (system prompt and examples)", any: "LoRA adapter or config patch" } as Record<string, string>)[spec.deliverable ?? "lora_adapter"] ?? spec.deliverable}</Row>
         {spec.model.license && <Row label="License">{spec.model.license}</Row>}
       </dl>
       {files.length > 0 && (

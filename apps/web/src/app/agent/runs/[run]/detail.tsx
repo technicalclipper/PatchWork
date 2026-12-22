@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AgentError, AgentGate, LossChart, ResultBadge, StagePipeline, useAgentAddress, useAgentData } from "@/components/agent";
+import { AgentError, AgentGate, CandidateChart, LossChart, ResultBadge, StagePipeline, useAgentAddress, useAgentData } from "@/components/agent";
 import { Console } from "@/components/console";
 import { Amount, EmptyState, Hash } from "@/components/ui";
 import { formatBps, formatDate } from "@/lib/format";
@@ -31,6 +31,7 @@ function Body({ runId }: { runId: string }) {
   const bounty = run.bountyId ? data.bounties.get(run.bountyId) : undefined;
   const events = runEvents(data.events, run);
   const target = run.hidden?.target ?? bounty?.targetScore ?? run.selfCheck.heldout?.target ?? null;
+  const search = run.method === "prompt_search";
   const regLimit = run.selfCheck.regression?.limit ?? bounty?.maxRegression ?? null;
 
   return (
@@ -104,15 +105,29 @@ function Body({ runId }: { runId: string }) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="card p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-medium">Training loss</h2>
-            {run.training && (
+            <h2 className="text-sm font-medium">{search ? "Prompt search" : "Training loss"}</h2>
+            {run.training && search && (
+              <span className="num text-xs text-muted">
+                {run.training.candidates.length} candidates · best {((run.training.best ?? 0) / 100).toFixed(1)}% · {formatDuration(run.training.seconds)}
+              </span>
+            )}
+            {run.training && !search && (
               <span className="num text-xs text-muted">
                 {run.training.steps ?? "?"} steps · {run.training.epochs ?? "?"} epochs · {formatDuration(run.training.seconds)}
                 {run.training.loss.length > 0 && ` · final ${run.training.loss.at(-1)!.toFixed(3)}`}
+                {run.training.preference !== null && ` · prefers the right answer ${Math.round(run.training.preference * 100)}%`}
               </span>
             )}
           </div>
-          <div className="mt-4">{run.training ? <LossChart values={run.training.loss} steps={run.training.steps} /> : <p className="text-sm text-muted">This run did not train.</p>}</div>
+          <div className="mt-4">
+            {!run.training ? (
+              <p className="text-sm text-muted">This run did not train.</p>
+            ) : search ? (
+              <CandidateChart candidates={run.training.candidates} target={target} />
+            ) : (
+              <LossChart values={run.training.loss} steps={run.training.steps} />
+            )}
+          </div>
         </section>
         <section className="card flex flex-col gap-2.5 p-5 text-sm">
           <h2 className="mb-1 text-sm font-medium">Receipt</h2>

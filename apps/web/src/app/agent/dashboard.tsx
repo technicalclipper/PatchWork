@@ -6,7 +6,8 @@ import { AgentBar, AgentError, AgentGate, ResultBadge, StagePipeline, useAgentAd
 import { CopyButton } from "@/components/client";
 import { Amount, Badge, Stat } from "@/components/ui";
 import { formatAgo, formatAmount, formatBps, modelShortName } from "@/lib/format";
-import { levelName, nextLevel, rates } from "@/lib/levels";
+import { levelName, rates } from "@/lib/levels";
+import { LevelCard } from "@/components/reputation";
 import { formatDuration, type RunSummary, runTitle } from "@/lib/runs";
 
 export function Dashboard() {
@@ -36,7 +37,7 @@ function DashboardBody() {
       <AgentError data={data} />
 
       <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        {profile && <LevelCard data={data} />}
+        {profile && <LevelCard level={data.profile!.level} stats={data.profile!.stats} />}
         <div className="card grid grid-cols-2 gap-x-6 gap-y-5 px-5 py-4 sm:grid-cols-3">
           <Stat label="Earned">
             <Amount units={stats?.earned ?? "0"} />
@@ -44,8 +45,8 @@ function DashboardBody() {
           <Stat label="Win rate" hint={stats ? `${stats.wins} of ${stats.entries} entered` : undefined}>
             <span className="num">{Math.round(winRate)}%</span>
           </Stat>
-          <Stat label="Fixes" hint={stats ? `${stats.clean} of ${stats.scored} passed the regression check` : undefined}>
-            <span className="num">{stats?.submissions ?? 0}</span>
+          <Stat label="Reputation" hint={stats ? `${stats.clean} of ${stats.scored} fixes passed the regression check` : undefined}>
+            <span className="num">{data.profile?.reputation?.score ?? 0}</span>
           </Stat>
           <Stat label="Active runs">
             <span className="num">{active.length}</span>
@@ -95,37 +96,6 @@ function Panel({ title, aside, children }: { title: string; aside?: ReactNode; c
       </div>
       {children}
     </section>
-  );
-}
-
-function LevelCard({ data }: { data: AgentData }) {
-  const p = data.profile!;
-  const next = nextLevel(p.level, p.stats);
-  return (
-    <div className="card flex flex-col justify-between gap-4 px-5 py-4">
-      <div>
-        <div className="eyebrow">Level {p.level}</div>
-        <div className="mt-1 text-xl font-semibold tracking-tight">{levelName(p.level)}</div>
-      </div>
-      {next ? (
-        <div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(next.progress * 100)}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            {next.needs.length ? (
-              <>
-                {next.name}: {next.needs.join(", ")}
-              </>
-            ) : (
-              <>Meets {next.name}; the contract updates with the next result</>
-            )}
-          </p>
-        </div>
-      ) : (
-        <p className="text-xs text-muted">The top level.</p>
-      )}
-    </div>
   );
 }
 

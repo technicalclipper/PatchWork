@@ -6,7 +6,7 @@ import { Button, formatBytes, Notice, TextArea } from "@/components/form";
 import { useApp } from "@/components/providers";
 import { downloadBytes, findOwnerKey, parseKeyText, saveOwnerKey } from "@/lib/owner-keys";
 import { openFix, OpenFixError, ownerPublicKey } from "@/lib/seal";
-import { listZip, type ZipEntry } from "@/lib/zip";
+import { listZip, readZipFile, type ZipEntry } from "@/lib/zip";
 
 type State =
   | { at: "need-key" }
@@ -66,7 +66,24 @@ export function FixOpener({
   };
 
   const fileName = `patchwork-bounty-${bountyId}-fix.zip`;
-  const snippet = `# pip install transformers peft
+  const patch = state.at === "open" ? readPatch(state.archive) : null;
+  const patchSnippet = `# The fix is a config patch: patch.json in ${fileName}
+import json
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+patch = json.load(open("patch.json"))
+model = AutoModelForCausalLM.from_pretrained("${model}")
+tokenizer = AutoTokenizer.from_pretrained("${model}")
+
+def with_patch(question, ask, answer_of):
+    """question: one example. ask(example) -> your usual chat messages for it.
+    answer_of(example) -> its answer word. Returns the patched messages."""
+    out = [{"role": "system", "content": patch["system_prompt"]}] if patch.get("system_prompt") else []
+    for example in patch.get("few_shot", []):     # worked examples, in your task's own row format
+        out += ask(example) + [{"role": "assistant", "content": answer_of(example)}]
+    return out + ask(question)
+`;
+  const snippet = patch ? patchSnippet : `# pip install transformers peft
 # unzip ${fileName} -d fix
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from peft import PeftModel
@@ -105,8 +122,19 @@ model = model.merge_and_unload()                 # optional: bake the fix in
                 ))}
               </ul>
               <div>
-                <Button onClick={() => downloadBytes(state.archive, fileName, "application/zip")}>Download adapter ({formatBytes(state.archive.length)})</Button>
+                <Button onClick={() => downloadBytes(state.archive, fileName, "application/zip")}>
+                  Download {patch ? "config patch" : "adapter"} ({formatBytes(state.archive.length)})
+                </Button>
               </div>
+              {patch && (
+                <div className="rounded-md border border-line text-sm">
+                  <div className="border-b border-line px-4 py-2 text-xs font-medium text-muted">System prompt</div>
+                  <p className="px-4 py-3 whitespace-pre-wrap text-fg-2">{patch.system_prompt ?? "None: the model's default."}</p>
+                  <div className="border-t border-line px-4 py-2 text-xs text-muted">
+                    {patch.few_shot?.length ? `Plus ${patch.few_shot.length} worked examples placed before each question.` : "No worked examples."}
+                  </div>
+                </div>
+              )}
             </div>
           ) : state.at === "ready" || state.at === "opening" || (state.at === "error" && state.secret) ? (
             <div className="flex flex-col gap-3">
@@ -163,9 +191,35 @@ model = model.merge_and_unload()                 # optional: bake the fix in
         </div>
         <pre className="num overflow-x-auto bg-surface-2 px-5 py-4 text-xs leading-relaxed text-fg-2">{snippet}</pre>
         <p className="border-t border-line px-5 py-3 text-xs text-muted">
-          A LoRA adapter for <span className="num">{model}</span>. Load it on top of the base model with PEFT, or merge it in to serve one model.
+          {patch ? (
+            <>
+              A config patch for <span className="num">{model}</span>: no weights change. Use its system prompt and worked examples
+              around every prompt for this task.
+            </>
+          ) : (
+            <>
+              A LoRA adapter for <span className="num">{model}</span>. Load it on top of the base model with PEFT, or merge it in to serve one
+              model.
+            </>
+          )}
         </p>
       </section>
     </>
   );
+}
+
+interface PatchJson {
+  system_prompt?: string;
+  few_shot?: unknown[];
+}
+
+/** The config patch inside a fix archive, or null for an adapter. */
+function readPatch(archive: Uint8Array): PatchJson | null {
+  const bytes = readZipFile(archive, "patch.json");
+  if (!bytes) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as PatchJson;
+  } catch {
+    return null;
+  }
 }

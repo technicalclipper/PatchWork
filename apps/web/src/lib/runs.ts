@@ -81,6 +81,11 @@ export interface RunSummary {
     steps: number | null;
     etaSeconds: number | null;
     loss: number[];
+    /** Prompt search: each candidate's score and the best so far (basis points). */
+    candidates: { label: string; score: number }[];
+    best: number | null;
+    /** DPO: share of pairs where the fix prefers the right answer more than the base model (0-1). */
+    preference: number | null;
     startedAt: number | null;
     endedAt: number | null;
     /** Training time as the runner reported it ("Adapter saved … after 51s"), else measured from the events. */
@@ -183,14 +188,14 @@ export function summarizeRun(run: string, events: LiveRow[], now = Date.now()): 
       }
       case "act": {
         if (/^Downloaded/.test(msg)) finish("prepared");
-        if (/^Adapter saved/.test(msg)) {
+        if (/^(Adapter|Config patch) saved/.test(msg)) {
           finish("training");
           const secs = /after (\d+(?:\.\d+)?)s/.exec(msg);
           if (secs && s.training) s.training.seconds = Number(secs[1]);
         }
         if (/^Self-check/.test(msg)) start("self-check");
         if (/^Fix sealed/.test(msg)) start("submitted");
-        if (/^Loading /.test(msg) || /^LoRA /.test(msg)) start("training");
+        if (/^Loading /.test(msg) || /^(LoRA|DPO|Prompt search)\b/.test(msg)) start("training");
         break;
       }
       case "train": {
@@ -203,6 +208,9 @@ export function summarizeRun(run: string, events: LiveRow[], now = Date.now()): 
           steps: null,
           etaSeconds: null,
           loss: [],
+          candidates: [],
+          best: null,
+          preference: null,
           startedAt: e.at,
           endedAt: null,
           seconds: null,
@@ -215,6 +223,10 @@ export function summarizeRun(run: string, events: LiveRow[], now = Date.now()): 
         t.etaSeconds = num(d.eta_s);
         const loss = num(d.loss);
         if (loss !== null) t.loss.push(loss);
+        const score = num(d.score);
+        if (score !== null) t.candidates.push({ label: str(d.candidate) ?? `candidate ${t.candidates.length + 1}`, score });
+        t.best = num(d.best) ?? t.best;
+        t.preference = num(d.pref) ?? t.preference;
         t.endedAt = e.at;
         if (t.progress >= 1) finish("training");
         break;

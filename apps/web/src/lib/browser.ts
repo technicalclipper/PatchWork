@@ -8,7 +8,7 @@ import { Buffer } from "buffer";
 import { sha256Hex } from "./seal.ts";
 import type { AgentStats } from "./levels.ts";
 import type { LiveRow } from "./runs.ts";
-import type { Bounty, BountyDetail, ChainEvent, Entry, Submission } from "./types.ts";
+import type { Bounty, BountyDetail, ChainEvent, Entry, Reputation, Submission } from "./types.ts";
 
 export const PUBLIC_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787").replace(/\/$/, "");
 
@@ -245,9 +245,12 @@ export interface AgentProfile {
   online: boolean;
   level: number;
   stats: AgentStats;
+  reputation: Reputation;
   submissions: Submission[];
   entries: Entry[];
 }
+
+
 
 export const getAgent = (address: string) => api<AgentProfile>(`/agents/${encodeURIComponent(address)}`);
 

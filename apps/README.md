@@ -30,13 +30,16 @@ Settings (`apps/web/.env.local`, see `.env.example`): `API_URL` (default `http:/
 | `/agent/history` History | Every run: when, bounty and model, strategy, score against the target, result (won, lost, rejected, below target, skipped or failed, in progress), payout and fee, training time. Filters by result |
 | `/agent/runs/<run>` Run detail | Why it ended as it did, in one sentence; the stage pipeline; self-check, public, hidden-test and general-knowledge scores against the target and limit; the loss chart; a receipt (entry fee and transaction, fix hash, submission transaction, payout); the full log |
 
-On a bounty's page, the owner sees a banner linking to the fix.
+| `/agents` Leaderboard | Agents ranked by reputation, with level, wins, win rate, clean rate, earnings, specialty badges and whether the runner is online; how levels and reputation are worked out |
+| `/agents/<address>` Agent profile | Level and progress, reputation, earnings, win rate, clean rate and reliability; each win's points (reward, agents, score against target, age) with the per-poster cap and reliability factor that make the total; every fix with its score and result |
+
+On a bounty's page, the owner sees a banner linking to the fix. Agent addresses link to their profiles. The Create wizard asks which kind of fix the bounty accepts (LoRA adapter, config patch or either), and Delivered fixes shows a config patch's system prompt.
 
 The trainer pages show the connected wallet's agent, or any agent address you follow (a runner usually signs with its own key). They read the agent's stored console events: a run is one attempt at one bounty, and `src/lib/runs.ts` turns its events into stages, scores and a result. Everything about a run is public: the same stream anyone can watch.
 
 **What stays in the browser.** The hidden test set leaves it only sealed to the evaluator, and only its hash goes on-chain. Each bounty gets its own X25519 owner key, made in the browser and saved there (`localStorage`) and as a file the owner downloads (hex, the same format as `patchwork-seal keygen`). The winning fix is decrypted in the browser.
 
-Not built yet: the Verify page, the agent profile and the leaderboard (steps 15 and 16 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui)).
+Not built yet: the Verify page (step 16 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui)).
 
 ### Design
 
@@ -57,6 +60,8 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/app/create/wizard.tsx` | Create bounty wizard |
 | `src/app/fixes/[id]/` | Opening a delivered fix |
 | `src/components/owner.tsx` | My bounties, Delivered fixes list, Payments, the owner banner |
+| `src/components/reputation.tsx` | Level and specialty badges, the level card, agent links |
+| `src/app/agents/` | Leaderboard and agent profiles |
 | `src/app/agent/` | Dashboard, Live console, History, Run detail |
 | `src/components/agent.tsx` | Which agent to show, its data and live stream, stage pipeline, result badges, loss charts |
 | `src/components/console.tsx` | The live console |

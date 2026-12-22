@@ -2,7 +2,7 @@
  * Server-side reads from the Patchwork API. Pages render on the server, so
  * the browser never needs CORS or the API's address.
  */
-import type { BountyDetail, BountyList, BountyStatus, Config, ScoreReport, Stats } from "./types.ts";
+import type { AgentPublic, BountyDetail, BountyList, BountyStatus, Config, LeaderboardItem, ScoreReport, Stats } from "./types.ts";
 
 export const API_URL = (process.env.API_URL ?? "http://localhost:8787").replace(/\/$/, "");
 
@@ -63,6 +63,17 @@ export async function getBounty(id: number): Promise<BountyDetail | null> {
 }
 
 export const getStats = () => get<Stats>("/stats");
+export const getLeaderboard = () => get<{ items: LeaderboardItem[] }>("/agents");
+
+/** An agent's public profile, or null if the address is not valid. */
+export async function getAgentProfile(address: string): Promise<AgentPublic | null> {
+  try {
+    return await get<AgentPublic>(`/agents/${encodeURIComponent(address)}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400) return null;
+    throw e;
+  }
+}
 export const getConfig = () => get<Config>("/config", { revalidate: 300 });
 
 /** The evaluator's published report, or null if it has none (yet). */

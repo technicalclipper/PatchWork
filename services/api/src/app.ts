@@ -14,6 +14,7 @@ import { effectiveStatus, type BountyRow, type Db } from "./db.ts";
 import type { EntryGate } from "./entry.ts";
 import { FaucetError, type Faucet } from "./faucet.ts";
 import type { LiveHub } from "./live.ts";
+import { reputation, RULES, type ReputationInput } from "./reputation.ts";
 import type { Indexer } from "./indexer.ts";
 import { contentTypeFor, KINDS, Storage, StorageError, UPLOAD_TTL_SECONDS, type KindName } from "./storage.ts";
 
@@ -299,9 +300,8 @@ export function createApp(deps: AppDeps): Hono {
 
   // ---- agents -------------------------------------------------------------
 
-  app.get("/agents/:address", async (c) => {
-    const address = c.req.param("address");
-    if (!isAddress(address)) throw new HttpError(400, "not a Stellar address");
+  /** On-chain stats and level, cached for 15 s. */
+  const agentOnChain = async (address: string) => {
     let cached = agentCache.get(address);
     if (!cached || Date.now() - cached.at > 15_000) {
       const [stats, level] = await Promise.all([chain.getAgentStats(address), chain.agentLevel(address)]);
@@ -309,11 +309,49 @@ export function createApp(deps: AppDeps): Hono {
       if (agentCache.size >= 1000) agentCache.clear();
       agentCache.set(address, cached);
     }
+    return cached;
+  };
+
+  /** Reputation inputs from the index, rebuilt at most every 15 s. */
+  let repCache: { at: number; input: ReputationInput } | null = null;
+  const repInput = () => {
+    if (!repCache || Date.now() - repCache.at > 15_000) repCache = { at: Date.now(), input: db.reputationInput() };
+    return repCache.input;
+  };
+
+  app.get("/agents", async (c) => {
+    const now = indexer.ledgerTime();
+    const input = repInput();
+    const items = await Promise.all(
+      db.agentAddresses().map(async (address) => {
+        const { stats, level } = await agentOnChain(address);
+        const rep = reputation(address, input, now);
+        return {
+          address,
+          online: live?.online(address) ?? false,
+          level,
+          stats,
+          reputation: rep.score,
+          cleanRate: rep.cleanRate,
+          reliability: rep.reliability.rate,
+          specialties: rep.specialties,
+        };
+      }),
+    );
+    items.sort((a, b) => b.reputation - a.reputation || b.stats.wins - a.stats.wins || b.level - a.level);
+    return c.json({ items: items.map((it, i) => ({ rank: i + 1, ...it })), rules: RULES });
+  });
+
+  app.get("/agents/:address", async (c) => {
+    const address = c.req.param("address");
+    if (!isAddress(address)) throw new HttpError(400, "not a Stellar address");
+    const cached = await agentOnChain(address);
     return c.json({
       address,
       online: live?.online(address) ?? false,
       level: cached.level,
       stats: cached.stats,
+      reputation: reputation(address, repInput(), indexer.ledgerTime()),
       submissions: db.agentSubmissions(address).map(submissionView),
       entries: db.entries({ agent: address }),
       events: db.events({ account: address, limit: 100 }),

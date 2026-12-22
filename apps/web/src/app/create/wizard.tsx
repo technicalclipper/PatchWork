@@ -6,7 +6,7 @@ import { Button, Field, FileDrop, Input, Notice, TextArea, WalletGate, type Pick
 import { Funding } from "@/components/funding";
 import { useApp } from "@/components/providers";
 import { createBounty, getLedgerTime, getPublicConfig, uploadFiles, type AccountState, type PublicConfig } from "@/lib/browser";
-import { percentToBps, prepareBounty, toUnits, type Prepared } from "@/lib/create";
+import { DELIVERABLES, percentToBps, prepareBounty, toUnits, type Deliverable, type Prepared } from "@/lib/create";
 import { formatAmount, formatBps } from "@/lib/format";
 import { LEVELS } from "@/lib/levels";
 import { downloadKeyFile, saveOwnerKey } from "@/lib/owner-keys";
@@ -58,6 +58,7 @@ function Wizard() {
   const [entryFee, setEntryFee] = useState("0.5");
   const [duration, setDuration] = useState(DURATIONS[2]!.seconds);
   const [minLevel, setMinLevel] = useState(0);
+  const [deliverable, setDeliverable] = useState<Deliverable>("lora_adapter");
   const [ownerKey, setOwnerKey] = useState<OwnerKey | null>(null);
   const [keySaved, setKeySaved] = useState(false);
   const [account, setAccount] = useState<AccountState | null>(null);
@@ -137,6 +138,7 @@ function Wizard() {
           entryFee: feeUnits!,
           durationSeconds: duration,
           minLevel,
+          deliverable,
         },
         config.evaluatorSealKey,
         ownerKey,
@@ -317,6 +319,20 @@ function Wizard() {
                 >
                   {DURATIONS.map((d) => (
                     <option key={d.seconds} value={d.seconds}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Kind of fix" htmlFor="deliverable" hint={DELIVERABLES.find((d) => d.id === deliverable)?.hint}>
+                <select
+                  id="deliverable"
+                  value={deliverable}
+                  onChange={(e) => setDeliverable(e.target.value as Deliverable)}
+                  className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm hover:border-line-strong"
+                >
+                  {DELIVERABLES.map((d) => (
+                    <option key={d.id} value={d.id}>
                       {d.label}
                     </option>
                   ))}

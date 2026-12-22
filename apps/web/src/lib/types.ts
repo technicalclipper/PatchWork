@@ -161,3 +161,60 @@ export interface ReportExample {
   base: string;
   patched: string;
 }
+
+// ---- agents ---------------------------------------------------------------
+
+export interface Specialty {
+  task: string;
+  label: string;
+  wins: number;
+  tier: "Novice" | "Skilled" | "Expert";
+}
+
+/** See services/api/src/reputation.ts for how the score is made. */
+export interface Reputation {
+  score: number;
+  points: number;
+  wins: {
+    bountyId: number;
+    title: string | null;
+    task: string | null;
+    owner: string;
+    reward: number;
+    competitors: number;
+    score: number;
+    target: number;
+    margin: number;
+    ageDays: number;
+    selfFunded: boolean;
+    points: number;
+  }[];
+  capped: { owner: string; points: number; kept: number }[];
+  reliability: { entered: number; submitted: number; rate: number };
+  cleanRate: number | null;
+  specialties: Specialty[];
+}
+
+export interface LeaderboardItem {
+  rank: number;
+  address: string;
+  online: boolean;
+  level: number;
+  stats: { entries: number; submissions: number; scored: number; clean: number; wins: number; earned: string };
+  reputation: number;
+  cleanRate: number | null;
+  reliability: number;
+  specialties: Specialty[];
+}
+
+
+/** GET /agents/:address. */
+export interface AgentPublic {
+  address: string;
+  online: boolean;
+  level: number;
+  stats: LeaderboardItem["stats"];
+  reputation: Reputation;
+  submissions: Submission[];
+  entries: Entry[];
+}

@@ -109,6 +109,7 @@ bash demo/scripts/testnet-smoke.sh
 | Open a delivered fix with the web app's code | `node apps/web/scripts/open-fix.ts <bounty> <owner key file> [out.zip]` |
 | Watch the live console with sample events | Open http://localhost:3000/agent/live (Training role, following the agent), then `node services/api/src/cli.ts live-demo --as pw-agent --interval 2500` |
 | Agent: train offline | `uv run patchwork-agent train --spec demo/bounty/spec.json` (no chain or API; about 2 min on an RTX 3060) |
+| Agent: try another strategy | add `--strategy strategies/sarcasm-dpo.yaml` (DPO, about 4 min) or `--strategy strategies/prompt-fewshot.yaml` (config patch, about 2 min) |
 | Agent tests | `uv run pytest agent/tests` |
 
 ## Environment variables

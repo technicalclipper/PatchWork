@@ -190,6 +190,9 @@ function TrainRow({ events }: { events: LiveRow[] }) {
   const last = events.at(-1)!.data;
   const progress = Number(last.progress ?? 0);
   const losses = events.map((e) => Number(e.data.loss)).filter(Number.isFinite);
+  // Prompt search reports the best candidate score so far instead of a loss.
+  const bests = events.map((e) => Number(e.data.best)).filter(Number.isFinite);
+  const pref = Number(last.pref);
   const done = progress >= 1;
   const blocks = 20;
   const filled = Math.round(progress * blocks);
@@ -211,7 +214,14 @@ function TrainRow({ events }: { events: LiveRow[] }) {
           <span className="text-term-line">{"█".repeat(blocks - filled)}</span> {Math.round(progress * 100)}%
         </span>
         {losses.length > 0 && <span>loss {losses.at(-1)!.toFixed(3)}</span>}
-        <Sparkline values={losses} className="h-4 w-24 text-term-train" />
+        {Number.isFinite(pref) && <span className="text-term-muted">prefers the right answer {Math.round(pref * 100)}%</span>}
+        {bests.length > 0 && (
+          <span>
+            best {(bests.at(-1)! / 100).toFixed(1)}%
+            {typeof last.candidate === "string" && <span className="text-term-muted"> · tried {last.candidate}</span>}
+          </span>
+        )}
+        <Sparkline values={losses.length ? losses : bests} className="h-4 w-24 text-term-train" />
         {!done && typeof last.eta_s === "number" && <span className="text-term-muted">ETA {formatDuration(last.eta_s)}</span>}
         {done && <span className="text-term-chain">✓ done</span>}
       </div>
