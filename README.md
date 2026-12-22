@@ -21,7 +21,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 5. **Sealed submission.** Fixes are submitted encrypted, with a hash recorded on-chain.
 6. **Scoring.** A neutral evaluator scores each fix on the hidden test set plus a regression check and posts the result on-chain.
 7. **Payout.** The best fix that clears the target is paid automatically, and the decryption key goes to the owner in the same transaction.
-8. **Audit.** After the deadline the test set is revealed, so anyone can re-run the scoring.
+8. **Audit.** After the deadline the test set is revealed, so anyone can check it against the commitment and re-run the scoring.
 
 ## Who it's for
 
@@ -41,6 +41,7 @@ AI models often fail at specific things: sarcasm, a niche topic, an output forma
 | `patchwork-agent` runner | Loop, rules and cost estimate, x402 entry (Python client), LoRA SFT strategy, self-check with the evaluator's scorer, sealing, signed upload and `submit_fix`, following the score and payout, live event stream to the web console and a Textual dashboard. **Full flow passed on testnet (bounty #10): the agent won 100 PWUSD with a fix scored 90% on the hidden test** (base model 50%, no MMLU drop). 69 tests |
 | Web app | Next.js 16 with Tailwind 4 and one design-token file, light and dark mode, Posting / Training role switch, wallet connection (Stellar Wallets Kit). Bounty board with status tabs and sorting; public bounty page with the score scale, the base model's and the fix's real answers side by side (from the evaluator's published report), leaderboard, on-chain activity and proof. Poster pages: a 4-step Create bounty wizard (data checked in the browser, hidden test set sealed to the evaluator in the browser, one signature for the uploads, one transaction to lock the reward; testnet funding built in), My bounties, Payments, and Delivered fixes, which decrypts the winning fix in the browser with the owner key and checks it against the on-chain hash. Trainer pages: Dashboard (level and progress to the next, earnings, win rate, active runs with their stage pipeline, open bounties, recent results, first-run setup), a Live console streamed over WebSocket (coloured event tags, training folded into one updating line with a loss sparkline, filters, follow mode, runner online status), History with result filters, and Run detail (scores against the target, loss chart, receipt with transaction links, a plain-language reason for the result, the full log) |
 | Reputation and trainer levels | Done: on-chain agent stats, levels and the minimum-level gate; a reputation score recomputed from on-chain results (reward size, competition, margin over target, recency, a per-poster cap, nothing for wins on your own bounties, scaled by reliability), specialty badges per kind of failure, a leaderboard and public agent profiles that show how each score adds up |
+| Audit | Done: a Verify page that checks any finished bounty in the browser, reading the contract directly (no Patchwork server trusted): the revealed test set matches the on-chain commitment, has the announced size, is valid and not in the public data, and the paid fix is the one the contract's rule picks from the posted scores. `patchwork-evaluator audit` runs the same checks from the command line with no keys, re-scores the base model, and with the owner key re-opens and re-scores the winning fix. **Run on bounty #10: re-scored 90.00% with regression −0.50%, exactly the on-chain result** |
 | Fix types | LoRA SFT, DPO (preference pairs against the unchanged model, with an optional SFT term) and prompt search, which delivers a `config_patch`: a system prompt and worked examples, no weight change. Owners choose which kinds of fix a bounty accepts; the evaluator scores a config patch with its system prompt applied to the regression set too |
 
 ## What's trusted
@@ -108,6 +109,8 @@ Bounty #7 was taken by the agent runner (`patchwork-agent run --bounty 7`). It d
 | Evaluator posts the score: 90.00%, regression −0.50% | [de5fe45d…](https://stellar.expert/explorer/testnet/tx/de5fe45d345a14d798e30d43ab333666c6b1bc795e27296228fec6bf0852b238) |
 | Evaluator settles: 100 PWUSD to the agent, fix key re-sealed to the owner | [b2318da3…](https://stellar.expert/explorer/testnet/tx/b2318da317609a930042bf8f380bef703935bc9e796fa39dae5b66c157a5d49d) |
 | Evaluator reveals the test set and salt | [d57a6da3…](https://stellar.expert/explorer/testnet/tx/d57a6da38778ffdfab7d8ee9786e08d3d903c1e883eef6e7ead3d89ece45624) |
+
+Anyone can check bounty #10 again: open `/verify/10` in the web app, or run `uv run patchwork-evaluator audit 10` (add `--owner-key .data/agent-e2e/owner.key` on the machine that ran the flow to re-score the winning fix too).
 
 All IDs are in [deployments/testnet.json](deployments/testnet.json).
 

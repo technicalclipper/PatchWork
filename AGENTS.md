@@ -87,6 +87,7 @@ bash demo/scripts/testnet-smoke.sh
 | Demo baseline | `uv run python demo/scripts/run_baseline.py` |
 | Evaluator key | `uv run patchwork-evaluator keygen` (stores the secret in `.env`, prints the public key agents seal to) |
 | Seal an adapter | `uv run patchwork-seal seal --adapter DIR --to $(uv run patchwork-evaluator pubkey) --out .data/fix` |
+| Audit a finished bounty (no keys) | `uv run patchwork-evaluator audit <id> [--owner-key FILE]`, or open `/verify/<id>` in the web app |
 | Score a sealed fix offline | `uv run patchwork-evaluator score-fix --spec demo/bounty/spec.json --hidden demo/bounty/hidden/test.jsonl --blob patchwork://fixes/<hash>.sealed --sealed-key <hex> --fix-hash <hex>` |
 | Untrained test adapter | `uv run python demo/scripts/make_test_adapter.py` (scores exactly the baseline; checks the whole path) |
 | Evaluator (register, score, settle, reveal, run) | see [services/evaluator/README.md](services/evaluator/README.md) |

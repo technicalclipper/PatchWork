@@ -484,9 +484,14 @@ function Proof({ bounty, config }: { bounty: BountyDetail; config: Config | null
             <div className="mt-2 flex items-center gap-1">
               <span>Salt</span> <Hash value={bounty.reveal.salt} link={false} head={6} />
             </div>
-            <a href={bounty.reveal.testUrl ?? bounty.reveal.testUri} target="_blank" rel="noreferrer" className="mt-1 inline-block text-accent hover:underline">
-              Revealed test set ↗
-            </a>
+            <div className="mt-1 flex flex-wrap gap-x-3">
+              <a href={bounty.reveal.testUrl ?? bounty.reveal.testUri} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                Revealed test set ↗
+              </a>
+              <Link href={`/verify/${bounty.id}`} className="font-medium text-accent hover:underline">
+                Verify this bounty →
+              </Link>
+            </div>
           </>
         ) : (
           <p>

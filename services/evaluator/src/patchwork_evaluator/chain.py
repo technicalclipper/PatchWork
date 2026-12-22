@@ -15,7 +15,7 @@ import time
 from typing import Callable, TypeVar
 from dataclasses import dataclass
 
-from stellar_sdk import Keypair, SorobanServer, TransactionBuilder, scval
+from stellar_sdk import Account, Keypair, SorobanServer, TransactionBuilder, scval
 from stellar_sdk import xdr as stellar_xdr
 from stellar_sdk.address import Address
 from stellar_sdk.exceptions import BadResponseError, ConnectionError, PrepareTransactionException
@@ -216,6 +216,11 @@ class BountyContract:
             signer=Keypair.from_secret(resolve_secret(need("EVALUATOR_SECRET"))),
         )
 
+    @classmethod
+    def reader(cls, rpc_url: str, passphrase: str, contract_id: str) -> "BountyContract":
+        """Read-only access: no key or funded account needed (reads are simulations)."""
+        return cls(rpc_url, passphrase, contract_id, Keypair.random())
+
     @property
     def address(self) -> str:
         return self.signer.public_key
@@ -224,7 +229,8 @@ class BountyContract:
 
     def _build(self, function: str, args: list[stellar_xdr.SCVal], expires: int = 0):
         """`expires` is a ledger timestamp; 0 means no expiry (fine for reads)."""
-        source = self.server.load_account(self.signer.public_key)
+        # Reads are only simulated, which needs no real account or sequence number.
+        source = Account(self.signer.public_key, 0) if expires == 0 else self.server.load_account(self.signer.public_key)
         return (
             TransactionBuilder(source, self.passphrase, base_fee=100)
             .append_invoke_contract_function_op(self.contract_id, function, args)

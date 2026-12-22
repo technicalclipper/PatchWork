@@ -41,7 +41,21 @@ uv run patchwork-evaluator reveal 3
 uv run patchwork-evaluator run                    # all of the above, every 15 s
 uv run patchwork-evaluator publish-report 3       # public before/after report for already-scored fixes
 uv run patchwork-evaluator score-fix ...          # score one sealed fix offline
+uv run patchwork-evaluator audit 10 [--owner-key FILE] [--no-rescore] [--json]
 ```
+
+### Audit
+
+`audit` lets anyone check a finished bounty. It needs no keys or funded account: it reads the contract by simulation and downloads the published files (repo paths in the demo specs come from GitHub, `patchwork://` URIs from the API's `/files`). It checks that:
+
+1. the bounty is settled or refunded and its test set and salt are revealed
+2. sha256(test set ‖ salt) equals the `test_hash` committed when the bounty was created
+3. the test set has the size the spec announced, every example is valid, and none appears in the public examples or training pool
+4. the paid fix is the one the contract's rule picks from the posted scores (highest eligible score, earlier fix on a tie), and its key went to the owner
+5. the base model scores what the spec said on the revealed test set
+6. with `--owner-key`: the winning fix opens, matches its on-chain hash, and re-scoring it gives the on-chain score and regression exactly
+
+Scoring is deterministic, so step 6 must match to the basis point. On bounty #10 it re-scored 90.00% with regression −0.50%, the same as on-chain. Exits 1 if any check fails.
 
 It signs with `EVALUATOR_SECRET` (a raw `S…` key or a Stellar CLI identity name such as `pw-evaluator`), which must be the contract's configured evaluator.
 
@@ -54,6 +68,7 @@ It signs with `EVALUATOR_SECRET` (a raw `S…` key or a Stellar CLI identity nam
 | `scoring.py` | Opening fixes and scoring adapters on the base model |
 | `service.py` | Score, settle, reveal and the `run` loop |
 | `storage.py` | Fetching blobs by URI |
+| `audit.py` | The audit checks |
 | `cli.py` | The commands above |
 
 Tests: `uv run pytest services/evaluator/tests`. The service tests run the score → settle → reveal rules against a fake contract, including the owner opening the winning fix.

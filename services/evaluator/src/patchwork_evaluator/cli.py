@@ -13,6 +13,10 @@ Bounties
   patchwork-evaluator reveal BOUNTY_ID
   patchwork-evaluator run             do all of the above for registered bounties, in a loop
 
+Audit (anyone, no keys)
+  patchwork-evaluator audit BOUNTY_ID [--owner-key FILE] [--no-rescore] [--json]
+                                      re-check a finished bounty from the chain and published files
+
 Offline
   patchwork-evaluator score-fix --spec ... --hidden ... --blob URI --sealed-key HEX --fix-hash HEX
                                       score one sealed fix without touching the chain
@@ -23,6 +27,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import logging
 import sys
 from pathlib import Path
@@ -207,11 +212,53 @@ def cmd_score_fix(args) -> int:
     return 0
 
 
+def cmd_audit(args) -> int:
+    from dotenv import load_dotenv
+
+    from .audit import audit
+    from .chain import BountyContract
+    from .config import ROOT
+
+    load_dotenv(ROOT / ".env")
+    env = lambda name, default=None: (os.environ.get(name) or default or "").strip().strip('"')  # noqa: E731
+    rpc = args.rpc or env("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org")
+    passphrase = args.passphrase or env("STELLAR_NETWORK_PASSPHRASE", "Test SDF Network ; September 2015")
+    contract_id = args.contract or env("BOUNTY_CONTRACT_ID")
+    if not contract_id:
+        print("error: pass --contract or set BOUNTY_CONTRACT_ID", file=sys.stderr)
+        return 2
+    api = args.api or env("API_URL", "http://localhost:8787")
+    secret = bytes.fromhex(args.owner_key.read_text().strip()) if args.owner_key else None
+    quiet = (lambda *_: None) if args.json else (lambda m: print(f"  … {m}", file=sys.stderr))
+    report = audit(
+        BountyContract.reader(rpc, passphrase, contract_id),
+        args.bounty_id,
+        api,
+        owner_secret=secret,
+        device=args.device,
+        rescore=not args.no_rescore,
+        log=quiet,
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(f"Bounty #{report.bounty_id} ({report.status})")
+        for c in report.checks:
+            mark = {True: "✓", False: "✗", None: "–"}[c.ok]
+            print(f"  {mark} {c.name:<13} {c.detail}")
+        print("All checks passed." if report.passed else "Some checks FAILED.")
+    return 0 if report.passed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     # Trust the OS certificate store (TLS-inspecting proxies and antivirus).
     import truststore
 
     truststore.inject_into_ssl()
+    # Check marks and arrows on Windows consoles.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="patchwork-evaluator", description="Patchwork evaluator")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -247,6 +294,18 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--interval", type=float, default=15.0)
     run.add_argument("--device")
     run.set_defaults(func=cmd_run)
+
+    a = sub.add_parser("audit", help="re-check a finished bounty from public data (anyone can run it)")
+    a.add_argument("bounty_id", type=int)
+    a.add_argument("--owner-key", type=Path, help="the owner's key file, to open and re-score the winning fix")
+    a.add_argument("--no-rescore", action="store_true", help="skip the GPU steps")
+    a.add_argument("--api", help="Patchwork API for published files (default API_URL or localhost)")
+    a.add_argument("--rpc")
+    a.add_argument("--passphrase")
+    a.add_argument("--contract")
+    a.add_argument("--device")
+    a.add_argument("--json", action="store_true")
+    a.set_defaults(func=cmd_audit)
 
     s = sub.add_parser("score-fix", help="score one sealed fix offline")
     s.add_argument("--spec", type=Path, required=True)
