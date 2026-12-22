@@ -23,6 +23,7 @@ It reads the repo's `.env` (see [.env.example](../../.env.example)); with no `.e
 | `WEB_URL` | `http://localhost:3000` | Allowed CORS origin |
 | `API_UPLOAD_SECRET` | random per start | HMAC key for upload tokens. Set it so tokens survive restarts |
 | `INDEXER_POLL_MS` | `5000` | How often to read new contract events |
+| `X402_MAX_FEE_STROOPS` | `1000000` (0.1 XLM) | Most the API pays in XLM fees to submit one entry payment. The x402 default of 0.005 XLM is below what a token transfer has cost on testnet |
 | `STELLAR_HORIZON_URL` | testnet Horizon | Used by the x402 facilitator to estimate ledger close times, and by the faucet |
 | `FAUCET_SECRET` | none | Testnet only: the bounty token's issuer (`S...` or a CLI identity such as `pw-usdc-issuer`). Turns on `POST /faucet` |
 | `FAUCET_AMOUNT` | `1000` | Whole tokens per address per day |

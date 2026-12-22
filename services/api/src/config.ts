@@ -16,6 +16,12 @@ export interface Settings {
   networkPassphrase: string;
   /** CAIP-2 network id for x402 payments: "stellar:testnet" or "stellar:pubnet". */
   x402Network: string;
+  /**
+   * Most the facilitator pays to submit one entry payment, in stroops of XLM
+   * (resource fee plus inclusion fee). Default 0.1 XLM: the x402 default of
+   * 0.005 XLM is below what a token transfer costs on testnet at times.
+   */
+  x402MaxFeeStroops: number;
   /** Evaluator secret (S... or a Stellar CLI identity name). Enables paid entry. */
   evaluatorSecret: string;
   contractId: string;
@@ -73,6 +79,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     rpcUrl: env.STELLAR_RPC_URL ?? deployment.rpcUrl ?? "https://soroban-testnet.stellar.org",
     horizonUrl: env.STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org",
     x402Network: network === "mainnet" || network === "pubnet" ? "stellar:pubnet" : `stellar:${network}`,
+    x402MaxFeeStroops: Number(env.X402_MAX_FEE_STROOPS || 1_000_000),
     evaluatorSecret: env.EVALUATOR_SECRET ?? "",
     networkPassphrase:
       env.STELLAR_NETWORK_PASSPHRASE ?? deployment.networkPassphrase ?? "Test SDF Network ; September 2015",

@@ -3,9 +3,10 @@
  * bounty's files, get test tokens, add a trustline and create the bounty
  * on-chain. Server-rendered pages read through lib/api.ts instead.
  */
-import { Asset, BASE_FEE, contract, Horizon, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Asset, BASE_FEE, Contract, contract, FeeBumpTransaction, Horizon, Operation, rpc, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { sha256Hex } from "./seal.ts";
+import { feeBump, prepareCall, type Prepared } from "./soroban.ts";
 import type { AgentStats } from "./levels.ts";
 import type { LiveRow } from "./runs.ts";
 import type { Bounty, BountyDetail, ChainEvent, Entry, Reputation, Submission } from "./types.ts";
@@ -169,56 +170,61 @@ export interface BountyParams {
 
 /**
  * Calls create_bounty as the owner: the contract takes the reward from the
- * owner's balance in the same transaction. The wallet signs it.
+ * owner's balance in the same transaction. The wallet signs it; when storage
+ * rent pushes the fee past what one transaction can carry (about 429 XLM),
+ * the wallet signs twice: the call, then the fee bump that pays for it.
  * Returns the new bounty's id and the transaction hash.
  */
 export async function createBounty(cfg: PublicConfig, owner: string, p: BountyParams, sign: SignTransaction): Promise<{ id: number; tx: string }> {
-  const client = await contract.Client.from({
-    contractId: cfg.contractId,
-    networkPassphrase: cfg.networkPassphrase,
-    rpcUrl: cfg.rpcUrl,
-    publicKey: owner,
-    signTransaction: sign,
+  const client = await contract.Client.from({ contractId: cfg.contractId, networkPassphrase: cfg.networkPassphrase, rpcUrl: cfg.rpcUrl });
+  const args = client.spec.funcArgsToScVals("create_bounty", {
+    owner,
+    params: {
+      reward: p.reward,
+      entry_fee: p.entryFee,
+      target_score: p.targetScore,
+      max_regression: p.maxRegression,
+      test_hash: Buffer.from(p.testHash, "hex"),
+      model_uri: p.modelUri,
+      spec_uri: p.specUri,
+      min_level: p.minLevel,
+      deadline: p.deadline,
+      owner_pubkey: Buffer.from(p.ownerPubkey, "hex"),
+    },
   });
-  const call = (client as unknown as Record<string, (args: unknown) => Promise<contract.AssembledTransaction<unknown>>>).create_bounty;
-  if (!call) throw new Error("the contract has no create_bounty");
-  let assembled: contract.AssembledTransaction<unknown>;
+  const server = new rpc.Server(cfg.rpcUrl);
+  const [account, now] = await Promise.all([server.getAccount(owner), getLedgerTime()]);
+  let prepared: Prepared;
   try {
-    assembled = await call({
-      owner,
-      params: {
-        reward: p.reward,
-        entry_fee: p.entryFee,
-        target_score: p.targetScore,
-        max_regression: p.maxRegression,
-        test_hash: Buffer.from(p.testHash, "hex"),
-        model_uri: p.modelUri,
-        spec_uri: p.specUri,
-        min_level: p.minLevel,
-        deadline: p.deadline,
-        owner_pubkey: Buffer.from(p.ownerPubkey, "hex"),
-      },
+    prepared = await prepareCall(server, account, new Contract(cfg.contractId).call("create_bounty", ...args), {
+      networkPassphrase: cfg.networkPassphrase,
+      maxTime: now + 300,
     });
   } catch (e) {
     throw explainSimulation(e);
   }
-  const sent = await assembled.signAndSend();
-  const result = sent.result as unknown;
-  // Result<u64, Error>: the SDK gives the value or an Ok/Err wrapper.
-  const value = result && typeof result === "object" && "unwrap" in result ? (result as { unwrap(): unknown }).unwrap() : result;
-  const hash = sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash ?? "";
-  return { id: Number(value), tx: hash };
+  const signed = async (xdrText: string) =>
+    TransactionBuilder.fromXDR((await sign(xdrText, { networkPassphrase: cfg.networkPassphrase, address: owner })).signedTxXdr, cfg.networkPassphrase);
+  let tx: Transaction | FeeBumpTransaction;
+  if (prepared.kind === "plain") {
+    tx = await signed(prepared.tx.toXDR());
+  } else {
+    const inner = (await signed(prepared.inner.toXDR())) as Transaction;
+    tx = await signed(feeBump(inner, owner, prepared.inclusionFee, cfg.networkPassphrase).toXDR());
+  }
+  const sent = await server.sendTransaction(tx);
+  if (sent.status !== "PENDING") throw new Error(`The network refused the transaction (${sent.status}${sent.errorResult ? `: ${sent.errorResult.result.type}` : ""}).`);
+  const result = await server.pollTransaction(sent.hash, { attempts: 60 });
+  if (result.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Transaction ${sent.hash} ended ${result.status}.`);
+  const value = client.spec.funcResToNative("create_bounty", result.returnValue!) as unknown;
+  // Result<u64, Error>: the value or an Ok/Err wrapper.
+  const id = value && typeof value === "object" && "unwrap" in value ? (value as { unwrap(): unknown }).unwrap() : value;
+  return { id: Number(id), tx: sent.hash };
 }
 
 /** Turns simulation failures into something an owner can act on. */
 export function explainSimulation(e: unknown): Error {
   const msg = e instanceof Error ? e.message : String(e);
-  if (/exceeds the maximum uint32/.test(msg)) {
-    const got = /Got (\d+)/.exec(msg)?.[1];
-    return new Error(
-      `The network is asking for ${got ? `${(Number(got) / 1e7).toFixed(0)} XLM` : "more"} in fees for this transaction, above the most a transaction may pay. Storage rent on the network is unusually high right now; try again later.`,
-    );
-  }
   if (/balance is not sufficient|insufficient/i.test(msg)) return new Error("Your token balance is below the reward.");
   return e instanceof Error ? e : new Error(msg);
 }

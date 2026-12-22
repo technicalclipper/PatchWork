@@ -71,6 +71,7 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/components/funding.tsx` | Balance and testnet funding steps |
 | `src/components/form.tsx` | Fields, file drop, buttons, notices, the wallet gate |
 | `src/lib/api.ts` | Server-side API reads |
+| `src/lib/soroban.ts` | Preparing a contract call at any fee: past the 32-bit fee field (about 429 XLM) it becomes a fee-0 inner transaction plus a fee bump, so the wallet signs twice |
 | `src/lib/browser.ts` | Browser-side calls: uploads, faucet, trustline, `create_bounty` with the wallet |
 | `src/lib/create.ts` | Builds the spec, the sealed test set and the on-chain parameters |
 | `src/lib/seal.ts` | libsodium in the browser: owner keys, sealing the test set, opening fixes |

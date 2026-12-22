@@ -137,6 +137,7 @@ export class EntryGate {
 
     const verified = await this.o.facilitator.verify(payload, requirements);
     if (!verified.isValid || !verified.payer) {
+      this.o.log?.(`entry to bounty #${bountyId} rejected: ${verified.invalidReason}${verified.invalidMessage ? ` (${verified.invalidMessage})` : ""}`);
       return paymentRequired(`payment rejected: ${verified.invalidReason ?? "no payer"}`);
     }
     const agent = verified.payer;

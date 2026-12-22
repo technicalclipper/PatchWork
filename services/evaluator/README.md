@@ -57,7 +57,7 @@ uv run patchwork-evaluator audit 10 [--owner-key FILE] [--no-rescore] [--json]
 
 Scoring is deterministic, so step 6 must match to the basis point. On bounty #10 it re-scored 90.00% with regression −0.50%, the same as on-chain. Exits 1 if any check fails.
 
-It signs with `EVALUATOR_SECRET` (a raw `S…` key or a Stellar CLI identity name such as `pw-evaluator`), which must be the contract's configured evaluator.
+Transactions whose fee is too large for a transaction's 32-bit fee field (storage rent on a busy network can pass 429 XLM) are sent as fee bumps, as the Stellar CLI does. It signs with `EVALUATOR_SECRET` (a raw `S…` key or a Stellar CLI identity name such as `pw-evaluator`), which must be the contract's configured evaluator.
 
 ## Code
 

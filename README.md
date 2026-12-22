@@ -110,7 +110,21 @@ Bounty #7 was taken by the agent runner (`patchwork-agent run --bounty 7`). It d
 | Evaluator settles: 100 PWUSD to the agent, fix key re-sealed to the owner | [b2318da3…](https://stellar.expert/explorer/testnet/tx/b2318da317609a930042bf8f380bef703935bc9e796fa39dae5b66c157a5d49d) |
 | Evaluator reveals the test set and salt | [d57a6da3…](https://stellar.expert/explorer/testnet/tx/d57a6da38778ffdfab7d8ee9786e08d3d903c1e883eef6e7ead3d89ece45624) |
 
-Anyone can check bounty #10 again: open `/verify/10` in the web app, or run `uv run patchwork-evaluator audit 10` (add `--owner-key .data/agent-e2e/owner.key` on the machine that ran the flow to re-score the winning fix too).
+**Bounty #13 is the full rehearsal, run again on Dec 22 while testnet storage rent was about 1,000 times its usual level.** The same script, with every party running for real; the fix scored the same 90.00% on the hidden test (regression −0.50%), and `patchwork-evaluator audit 13 --owner-key …` re-scored it to exactly the on-chain result. Rent made `create_bounty` and `submit_fix` cost more than the 32-bit fee field of a transaction allows (about 429 XLM), so they went out as fee bumps (an inner transaction with fee 0, wrapped in a fee bump that pays it), as the Stellar CLI does; the agent, evaluator and web wizard now do this by themselves:
+
+| Step | Transaction | Fee |
+|---|---|---|
+| Owner creates bounty #13 | [fbce228e…](https://stellar.expert/explorer/testnet/tx/fbce228e56426a0c18e3a995d2fa9c1b4b5161a2182040190ad1c4c808e71ae9) | 534.9 XLM, fee bump |
+| Agent pays the entry fee over x402 | [cb43cf5a…](https://stellar.expert/explorer/testnet/tx/cb43cf5a88d030c586c5a953ea6d30ce91b25e21ae397d8fd28bba1d414636ee) | |
+| Evaluator registers the entry | [c42d2944…](https://stellar.expert/explorer/testnet/tx/c42d294477ac931277466f47d89a24084fff2724f2ceb2ab0591ca81eeed41bd) | |
+| Agent submits the sealed fix | [a36164e5…](https://stellar.expert/explorer/testnet/tx/a36164e52711a87f7249d26d51af4dd7a687dabdf09e670ef9e293ff54355fa0) | 394.1 XLM, fee bump |
+| Evaluator posts the score: 90.00%, regression −0.50% | [e916a80e…](https://stellar.expert/explorer/testnet/tx/e916a80ed4f4aad7a5736202a9c05bd350e6ffeaaca48b9c0aa94c886d42a6c6) | 7.4 XLM |
+| Evaluator settles: 100 PWUSD to the agent, fix key re-sealed to the owner | [fe5f78f6…](https://stellar.expert/explorer/testnet/tx/fe5f78f6183f5d9f92921c96c1de73a5ba4c279749071ab2ae7befcd26918ba7) | 57.8 XLM |
+| Evaluator reveals the test set and salt | [7538a35d…](https://stellar.expert/explorer/testnet/tx/7538a35dfe7b719618afd410eb34b930dfeb8d39b8bae25f479d144bea952a57) | |
+
+Bounty #14 was then created through the web wizard's own code (`apps/web/scripts/create-bounty.ts`) as a fee bump: [64c15511…](https://stellar.expert/explorer/testnet/tx/64c155115684ec9b5da3337468e6c2788d24240f3f11cfbb7fa90a0d2509ecfa), 591 XLM.
+
+Anyone can check bounty #10 or #13 again: open `/verify/13` in the web app, or run `uv run patchwork-evaluator audit 13` (add `--owner-key .data/agent-e2e-bounty13/owner.key` on the machine that ran the flow to re-score the winning fix too; bounty #10's is in `.data/agent-e2e-bounty10/`). The demo script clears `.data/agent-e2e/` on each run, so copy the owner key out first.
 
 All IDs are in [deployments/testnet.json](deployments/testnet.json).
 

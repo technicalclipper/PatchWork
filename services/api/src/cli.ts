@@ -72,9 +72,10 @@ async function buildEntryGate(settings: Settings, chain: RpcChain, db: Db, index
     network,
     new ExactStellarScheme([createEd25519Signer(keypair.secret(), network)], {
       rpcConfig: { url: settings.rpcUrl, horizonUrl: settings.horizonUrl },
+      maxTransactionFeeStroops: settings.x402MaxFeeStroops,
     }),
   );
-  log(`paid entry on: x402 ${network}, facilitator ${keypair.publicKey()}`);
+  log(`paid entry on: x402 ${network}, facilitator ${keypair.publicKey()}, fee cap ${settings.x402MaxFeeStroops / 1e7} XLM`);
   return new EntryGate({
     chain,
     writer: new RpcWriter(chain, keypair),

@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Callable, TypeVar
 
-from stellar_sdk import Keypair, SorobanServer, TransactionBuilder, scval
+from stellar_sdk import FeeBumpTransactionEnvelope, Keypair, SorobanServer, TransactionBuilder, TransactionEnvelope, scval
 from stellar_sdk import xdr as stellar_xdr
 from stellar_sdk.exceptions import BadResponseError, ConnectionError, PrepareTransactionException
 from stellar_sdk.soroban_rpc import GetTransactionStatus, SendTransactionStatus
@@ -33,6 +33,30 @@ CONTRACT_ERRORS = {
 }
 
 TX_TIMEOUT = 120
+
+
+#: Largest fee a transaction's own fee field holds (32 bits, in stroops: about 429 XLM).
+MAX_TX_FEE = 2**32 - 1
+
+
+def sign_soroban(tx: TransactionEnvelope, signer: Keypair, passphrase: str) -> TransactionEnvelope | FeeBumpTransactionEnvelope:
+    """Signs a prepared Soroban transaction for sending.
+
+    When the fee does not fit the transaction's 32-bit fee field (rent on a
+    busy network can pass 429 XLM), it goes in a fee bump, as the Stellar CLI
+    does: the inner transaction declares fee 0, its Soroban data still carries
+    the resource fee, and the fee bump (64-bit fee) pays both.
+    """
+    if tx.transaction.fee <= MAX_TX_FEE:
+        tx.sign(signer)
+        return tx
+    resource_fee = tx.transaction.soroban_data.resource_fee.int64
+    inclusion = max(tx.transaction.fee - resource_fee, 100)
+    tx.transaction.fee = 0
+    tx.sign(signer)
+    bump = TransactionBuilder.build_fee_bump_transaction(signer.public_key, inclusion, tx, passphrase)
+    bump.sign(signer)
+    return bump
 
 T = TypeVar("T")
 
@@ -123,8 +147,7 @@ class AgentChain:
             tx = retry(lambda: self.server.prepare_transaction(self._build(function, list(args), expires)))
         except PrepareTransactionException as e:
             raise contract_error(str(e.simulate_transaction_response.error or e)) from e
-        tx.sign(self.signer)
-        sent = self.server.send_transaction(tx)
+        sent = self.server.send_transaction(sign_soroban(tx, self.signer, self.passphrase))
         if sent.status == SendTransactionStatus.ERROR:
             code = stellar_xdr.TransactionResult.from_xdr(sent.error_result_xdr).result.code
             raise ContractError(f"{function} rejected by the network: {code.name}")
