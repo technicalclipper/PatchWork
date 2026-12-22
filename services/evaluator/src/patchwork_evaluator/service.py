@@ -60,7 +60,7 @@ class Outcome:
 
 #: What a published score report shows. All of it is on-chain or public already.
 PUBLIC_REPORT_FIELDS = (
-    "bounty_id", "submission_id", "agent", "fix_hash", "tx",
+    "bounty_id", "submission_id", "agent", "fix_hash", "kind", "tx",
     "score_bps", "regression_bps", "base_regression_bps", "patched_regression_bps",
     "clean", "eligible", "test_total", "regression_total", "rejected",
     "public_base_bps", "public_patched_bps", "examples",
@@ -271,6 +271,8 @@ class Evaluator:
             get_task(spec["task"])
         except (KeyError, ValueError) as e:
             return Outcome(bounty_id, "unsupported-task", {"error": str(e)})
+        if spec.get("deliverable", "lora_adapter") not in ("lora_adapter", "config_patch", "any"):
+            return Outcome(bounty_id, "unsupported-deliverable", {"deliverable": spec.get("deliverable")})
         if spec.get("model", {}).get("base") != bounty.model_uri.removeprefix("hf://"):
             return Outcome(bounty_id, "model-mismatch", {"spec": spec.get("model"), "chain": bounty.model_uri})
         try:

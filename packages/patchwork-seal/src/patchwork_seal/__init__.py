@@ -2,7 +2,7 @@
 
 How a fix travels (see docs/PLAN.md, "Key handling"):
 
-    agent:     adapter dir --pack--> archive        fix_hash = sha256(archive)
+    agent:     fix dir --pack--> archive         (LoRA adapter or config patch)        fix_hash = sha256(archive)
                archive --SecretBox(k)--> blob        (uploaded to storage)
                k --SealedBox(evaluator pk)--> sealed_key
                submit_fix(fix_hash, blob_uri, sealed_key)    (on-chain)
@@ -29,16 +29,29 @@ from .crypto import (
 )
 from .pack import (
     ALLOWED_FILES,
+    CONFIG_PATCH,
+    KIND_FILES,
+    LORA_ADAPTER,
     MAX_ARCHIVE_BYTES,
     FixError,
     fix_hash,
+    kind_of,
     pack_adapter,
+    pack_fix,
     unpack_adapter,
+    unpack_fix,
 )
-from .sealed import SealedFix, open_fix, seal_adapter
+from .sealed import SealedFix, open_fix, seal_adapter, seal_fix
 
 __all__ = [
     "ALLOWED_FILES",
+    "CONFIG_PATCH",
+    "KIND_FILES",
+    "LORA_ADAPTER",
+    "kind_of",
+    "pack_fix",
+    "seal_fix",
+    "unpack_fix",
     "KEY_BYTES",
     "MAX_ARCHIVE_BYTES",
     "FixError",

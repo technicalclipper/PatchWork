@@ -1,4 +1,4 @@
-"""High-level helpers: seal an adapter for submission, open a submitted fix."""
+"""High-level helpers: seal a fix for submission, open a submitted fix."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .crypto import decrypt_fix, encrypt_fix, new_fix_key, open_key, seal_key
-from .pack import FixError, fix_hash, pack_adapter
+from .pack import FixError, fix_hash, pack_fix
 
 
 @dataclass(frozen=True)
@@ -21,8 +21,9 @@ class SealedFix:
     key: bytes
 
 
-def seal_adapter(adapter_dir: str | Path, evaluator_public: bytes) -> SealedFix:
-    archive = pack_adapter(adapter_dir)
+def seal_fix(fix_dir: str | Path, evaluator_public: bytes) -> SealedFix:
+    """Packs a fix directory (an adapter or a config patch) and seals it."""
+    archive = pack_fix(fix_dir)
     key = new_fix_key()
     return SealedFix(
         fix_hash=fix_hash(archive),
@@ -45,3 +46,7 @@ def open_fix(blob: bytes, sealed_key: bytes, secret: bytes, expected_hash: str) 
     if actual != expected_hash.lower():
         raise FixError(f"fix hash mismatch: on-chain {expected_hash}, archive {actual}")
     return archive, key
+
+
+#: Earlier name, from when every fix was an adapter.
+seal_adapter = seal_fix

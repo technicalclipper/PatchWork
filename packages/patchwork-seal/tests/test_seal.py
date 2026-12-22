@@ -118,3 +118,38 @@ def test_unpack_rejects_unsafe_or_invalid(tmp_path, files):
 def test_unpack_rejects_garbage(tmp_path):
     with pytest.raises(FixError):
         unpack_adapter(b"not a zip", tmp_path / "out")
+
+
+PATCH = {"type": "config_patch", "version": 1, "task": "sarcasm", "system_prompt": "Spot irony."}
+
+
+def test_config_patch_round_trip(tmp_path):
+    from patchwork_seal import CONFIG_PATCH, pack_fix, unpack_fix
+
+    src = tmp_path / "patch"
+    src.mkdir()
+    (src / "patch.json").write_text(json.dumps(PATCH))
+    (src / "notes.txt").write_text("ignored")
+    archive = pack_fix(src)
+    assert zipfile.ZipFile(io.BytesIO(archive)).namelist() == ["patch.json"]
+    kind, out = unpack_fix(archive, tmp_path / "out")
+    assert kind == CONFIG_PATCH
+    assert json.loads((out / "patch.json").read_text()) == PATCH
+    with pytest.raises(FixError, match="only LoRA"):
+        unpack_adapter(archive, tmp_path / "out2")
+
+
+@pytest.mark.parametrize(
+    "files, message",
+    [
+        ({"patch.json": json.dumps(PATCH).encode(), "adapter_config.json": b"{}"}, "not both"),
+        ({"README.md": b"hi"}, "either a LoRA adapter"),
+        ({"patch.json": b"[1]"}, "not a config patch"),
+        ({"patch.json": b"x" * (64 * 1024 + 1)}, "larger than"),
+    ],
+)
+def test_unpack_rejects_mixed_or_bad_patches(tmp_path, files, message):
+    from patchwork_seal import unpack_fix
+
+    with pytest.raises(FixError, match=message):
+        unpack_fix(zip_of(files), tmp_path / "out")

@@ -21,6 +21,7 @@ Offline
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import logging
 import sys
@@ -186,13 +187,11 @@ def cmd_score_fix(args) -> int:
     settings = load_settings()
     bounty = BountyData.from_files(args.spec, args.hidden, ROOT)
     if args.limit:
-        bounty = BountyData(
-            base_model=bounty.base_model,
-            task=bounty.task,
-            target_bps=bounty.target_bps,
-            max_regression_bps=bounty.max_regression_bps,
+        bounty = dataclasses.replace(
+            bounty,
             hidden_test=bounty.hidden_test[: args.limit],
             regression=bounty.regression[: args.limit],
+            public_examples=bounty.public_examples[: args.limit],
         )
     try:
         blob = fetch_blob(args.blob, settings.storage_dir)

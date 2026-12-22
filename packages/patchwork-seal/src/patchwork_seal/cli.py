@@ -4,12 +4,12 @@
       New X25519 key pair. Writes the secret (hex) to the file, prints the public key.
 
   patchwork-seal seal --adapter DIR --to EVALUATOR_PUBKEY_HEX --out DIR
-      Packs and seals an adapter. Writes fix.sealed (upload this) and fix.json
+      Packs and seals a fix (adapter or config patch). Writes fix.sealed (upload this) and fix.json
       (fix_hash and sealed_key for submit_fix, plus the private fix key).
 
   patchwork-seal open --blob fix.sealed --sealed-key HEX --secret-file owner.key \
       --hash FIX_HASH --out DIR
-      Opens a fix (owner after settlement, or evaluator) and unpacks the adapter.
+      Opens a fix (owner after settlement, or evaluator) and unpacks it.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from .crypto import generate_keypair, public_key
-from .pack import FixError, unpack_adapter
+from .pack import FixError, unpack_fix
 from .sealed import open_fix, seal_adapter
 
 
@@ -69,11 +69,11 @@ def cmd_open(args) -> int:
             _read_secret(args.secret_file),
             args.hash,
         )
-        unpack_adapter(archive, args.out)
+        kind, _ = unpack_fix(archive, args.out)
     except FixError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    print(f"fix verified and unpacked to {args.out}")
+    print(f"fix verified ({kind}) and unpacked to {args.out}")
     return 0
 
 
@@ -89,8 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     pk.add_argument("--secret-file", type=Path, required=True)
     pk.set_defaults(func=cmd_pubkey)
 
-    s = sub.add_parser("seal", help="pack and seal an adapter for submission")
-    s.add_argument("--adapter", type=Path, required=True)
+    s = sub.add_parser("seal", help="pack and seal a fix (adapter or config patch) for submission")
+    s.add_argument("--adapter", "--fix", dest="adapter", type=Path, required=True, help="fix directory")
     s.add_argument("--to", required=True, help="evaluator public key (hex)")
     s.add_argument("--out", type=Path, required=True)
     s.set_defaults(func=cmd_seal)

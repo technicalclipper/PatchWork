@@ -17,8 +17,8 @@ Scoring a fix:
 
 1. Fetch the sealed blob (`patchwork://` storage, `file://` or `https://`).
 2. Open the fix key with the evaluator's X25519 secret, decrypt the archive and check it against the on-chain `fix_hash`. This happens before the model loads, so a bad fix costs no GPU time.
-3. Unpack it. Only `adapter_config.json` and `adapter_model.safetensors` are allowed: no pickles and no code.
-4. Attach the LoRA adapter to the base model and score the hidden test set and the MMLU regression set, then detach it.
+3. Unpack it. A fix is either a LoRA adapter (`adapter_config.json` and `adapter_model.safetensors`) or a config patch (`patch.json`), plus an optional README: no pickles and no code. It must be a kind the bounty's spec accepts (`deliverable`: `lora_adapter`, `config_patch` or `any`).
+4. A LoRA adapter is attached to the base model, scored on the hidden test set and the MMLU regression set, then detached. A config patch is checked against the bounty's task, then scored on the unchanged base model with its prompts: the system prompt applies to the regression set too, so a prompt that breaks other skills fails like a bad adapter would; worked examples apply only to the bounty's task.
 5. Regression = base MMLU score − patched MMLU score, in basis points. The contract decides `clean` and `eligible` from the bounty's own limits.
 
 A fix that can't be opened, doesn't match its hash or doesn't load is posted as score 0 with regression 100%, so it is never eligible and the bounty can still settle. A problem with the owner's setup (wrong model) is never posted against an agent.

@@ -1,8 +1,10 @@
 """Opens a sealed fix and scores it against a bounty.
 
-The base model is loaded once. Each fix's LoRA adapter is attached, scored
-on the hidden test set and the regression set, then removed again, so one
-evaluator process can score many fixes.
+The base model is loaded once. A LoRA adapter is attached, scored on the
+hidden test set and the regression set, then removed again, so one evaluator
+process can score many fixes. A config patch changes the prompts instead
+(its system prompt also applies to the regression set) and scores on the
+unchanged base model.
 """
 
 from __future__ import annotations
@@ -17,9 +19,14 @@ from pathlib import Path
 
 from patchwork_eval.data import read_jsonl
 from patchwork_eval.model import load
+from patchwork_eval.patch import ConfigPatch, PatchError, parse_patch
 from patchwork_eval.score import Result, evaluate
 from patchwork_eval.tasks import MMLU, Task, get_task
-from patchwork_seal import FixError, open_fix, unpack_adapter
+from patchwork_seal import CONFIG_PATCH, LORA_ADAPTER, FixError, open_fix, unpack_fix
+
+#: Bounty spec value accepting either kind of fix.
+ANY_DELIVERABLE = "any"
+DELIVERABLES = (LORA_ADAPTER, CONFIG_PATCH, ANY_DELIVERABLE)
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,11 @@ class BountyData:
     #: The bounty's public examples: scored with and without the fix for the
     #: public before/after view (they are public already, so nothing leaks).
     public_examples: list[dict] = field(default_factory=list)
+    #: The kind of fix the bounty asks for: lora_adapter, config_patch or any.
+    deliverable: str = LORA_ADAPTER
+
+    def accepts(self, kind: str) -> bool:
+        return self.deliverable in (kind, ANY_DELIVERABLE)
 
     @classmethod
     def from_files(cls, spec_path: Path, hidden_test_path: Path, root: Path) -> "BountyData":
@@ -51,12 +63,15 @@ class BountyData:
                 if spec["data"].get("public_examples")
                 else []
             ),
+            deliverable=spec.get("deliverable", LORA_ADAPTER),
         )
 
 
 @dataclass
 class ScoreReport:
     fix_hash: str
+    #: lora_adapter or config_patch.
+    kind: str
     #: Hidden-test score in basis points.
     score_bps: int
     #: Base minus patched score on the regression set (positive = worse).
@@ -113,6 +128,14 @@ class Scorer:
         test, reg, _ = self._score_adapter(adapter_dir, bounty)
         return test, reg
 
+    def _score_patch(self, patch: ConfigPatch, bounty: BountyData) -> tuple[int, int, Result | None]:
+        """Scores the base model with the patch's prompts."""
+        task = patch.apply(bounty.task)
+        test = evaluate(self.model, self.tokenizer, task, bounty.hidden_test)
+        reg = evaluate(self.model, self.tokenizer, patch.apply(MMLU, with_examples=False), bounty.regression)
+        public = evaluate(self.model, self.tokenizer, task, bounty.public_examples) if bounty.public_examples else None
+        return test.score_bps, reg.score_bps, public
+
     def _score_adapter(self, adapter_dir: Path, bounty: BountyData) -> tuple[int, int, Result | None]:
         from peft import PeftModel
 
@@ -143,13 +166,24 @@ class Scorer:
         work_dir.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix="fix-", dir=work_dir))
         try:
-            adapter_dir = unpack_adapter(archive, tmp)
-            config = json.loads((adapter_dir / "adapter_config.json").read_text(encoding="utf-8"))
+            kind, fix_dir = unpack_fix(archive, tmp)
+            if not bounty.accepts(kind):
+                raise FixError(f"this bounty asks for a {bounty.deliverable}, the fix is a {kind}")
             base_reg = self.base_score(MMLU, bounty.regression)
             base_public = (
                 self.base_result(bounty.task, bounty.public_examples) if bounty.public_examples else None
             )
-            score, patched_reg, public = self._score_adapter(adapter_dir, bounty)
+            if kind == CONFIG_PATCH:
+                try:
+                    patch = parse_patch((fix_dir / "patch.json").read_bytes(), bounty.task)
+                except PatchError as e:
+                    raise FixError(str(e)) from e
+                adapter_base = None
+                score, patched_reg, public = self._score_patch(patch, bounty)
+            else:
+                config = json.loads((fix_dir / "adapter_config.json").read_text(encoding="utf-8"))
+                adapter_base = config.get("base_model_name_or_path")
+                score, patched_reg, public = self._score_adapter(fix_dir, bounty)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -157,6 +191,7 @@ class Scorer:
         clean = regression <= bounty.max_regression_bps
         return ScoreReport(
             fix_hash=fix_hash.lower(),
+            kind=kind,
             score_bps=score,
             regression_bps=regression,
             base_regression_bps=base_reg,
@@ -165,7 +200,7 @@ class Scorer:
             eligible=clean and score >= bounty.target_bps,
             test_total=len(bounty.hidden_test),
             regression_total=len(bounty.regression),
-            adapter_base_model=config.get("base_model_name_or_path"),
+            adapter_base_model=adapter_base,
             seconds=round(time.time() - t0, 1),
             examples=compare(bounty.task, bounty.public_examples, base_public, public),
             public_base_bps=base_public.score_bps if base_public else None,
