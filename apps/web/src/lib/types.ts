@@ -98,6 +98,8 @@ export interface Reveal {
 
 export interface BountyDetail extends Bounty {
   ownerPubkey: string | null;
+  /** After settlement: the winning fix key, sealed to ownerPubkey (hex). */
+  ownerKey: string | null;
   spec: Spec | null;
   specError: string | null;
   submissions: Submission[];

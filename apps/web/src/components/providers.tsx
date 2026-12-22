@@ -19,6 +19,10 @@ export interface WalletState {
   error: string | null;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
+  /** Signs a transaction with the connected wallet (Stellar Wallets Kit). */
+  signTransaction: (xdr: string, opts?: { networkPassphrase?: string; address?: string }) => Promise<{ signedTxXdr: string; signerAddress?: string }>;
+  /** Signs a SEP-53 message; returns the wallet's signature as given. */
+  signMessage: (message: string) => Promise<string>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -36,7 +40,7 @@ const WALLET_KEY = "patchwork.wallet";
 type Kit = typeof import("@creit.tech/stellar-wallets-kit/sdk").StellarWalletsKit;
 
 /** Loads and starts the Stellar Wallets Kit once, in the browser only. */
-async function loadKit(theme: Theme): Promise<Kit> {
+async function loadKit(theme: Theme, walletId?: string): Promise<Kit> {
   const [{ StellarWalletsKit }, { defaultModules }, types] = await Promise.all([
     import("@creit.tech/stellar-wallets-kit/sdk"),
     import("@creit.tech/stellar-wallets-kit/modules/utils"),
@@ -47,6 +51,7 @@ async function loadKit(theme: Theme): Promise<Kit> {
     network: types.Networks.TESTNET,
     theme: theme === "dark" ? types.SwkAppDarkTheme : types.SwkAppLightTheme,
     authModal: { showInstallLabel: true, hideUnsupportedWallets: false },
+    ...(walletId ? { selectedWalletId: walletId } : {}),
   });
   return StellarWalletsKit;
 }
@@ -58,14 +63,16 @@ export function Providers({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<WalletState["status"]>("idle");
   const [error, setError] = useState<string | null>(null);
   const kit = useRef<Promise<Kit> | null>(null);
+  const walletId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const r = localStorage.getItem(ROLE_KEY);
     if (r === "posting" || r === "training") setRoleState(r);
     setThemeState(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
     try {
-      const saved = JSON.parse(localStorage.getItem(WALLET_KEY) ?? "null") as { address?: string } | null;
+      const saved = JSON.parse(localStorage.getItem(WALLET_KEY) ?? "null") as { address?: string; walletId?: string } | null;
       if (saved?.address) {
+        walletId.current = saved.walletId;
         setAddress(saved.address);
         setStatus("connected");
       }
@@ -89,7 +96,7 @@ export function Providers({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const getKit = useCallback(() => (kit.current ??= loadKit(theme)), [theme]);
+  const getKit = useCallback(() => (kit.current ??= loadKit(theme, walletId.current)), [theme]);
 
   const connect = useCallback(async () => {
     setStatus("connecting");
@@ -97,9 +104,10 @@ export function Providers({ children }: { children: ReactNode }) {
     try {
       const k = await getKit();
       const { address: a } = await k.authModal();
+      walletId.current = k.selectedModule?.productId;
       setAddress(a);
       setStatus("connected");
-      localStorage.setItem(WALLET_KEY, JSON.stringify({ address: a }));
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ address: a, walletId: walletId.current }));
     } catch (e) {
       // Closing the modal rejects too: that is not an error worth showing.
       const message = e instanceof Error ? e.message : (e as { message?: string })?.message;
@@ -119,9 +127,28 @@ export function Providers({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signTransaction = useCallback<WalletState["signTransaction"]>(
+    async (xdr, opts) => {
+      if (!address) throw new Error("connect a wallet first");
+      const k = await getKit();
+      return k.signTransaction(xdr, { address, ...opts });
+    },
+    [address, getKit],
+  );
+
+  const signMessage = useCallback<WalletState["signMessage"]>(
+    async (message) => {
+      if (!address) throw new Error("connect a wallet first");
+      const k = await getKit();
+      const { signedMessage } = await k.signMessage(message, { address });
+      return signedMessage;
+    },
+    [address, getKit],
+  );
+
   const value = useMemo<AppState>(
-    () => ({ role, setRole, theme, setTheme, wallet: { address, status, error, connect, disconnect } }),
-    [role, setRole, theme, setTheme, address, status, error, connect, disconnect],
+    () => ({ role, setRole, theme, setTheme, wallet: { address, status, error, connect, disconnect, signTransaction, signMessage } }),
+    [role, setRole, theme, setTheme, address, status, error, connect, disconnect, signTransaction, signMessage],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

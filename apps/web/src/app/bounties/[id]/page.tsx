@@ -7,6 +7,7 @@ import { Amount, ApiDown, Badge, EmptyState, Hash, PhaseBadge, ScoreScale, Secti
 import { API_URL, ApiUnavailable, getBounty, getConfig, getReport } from "@/lib/api";
 import { leaderboard, phase, standingNote, taskLabel, type Phase, type Ranked } from "@/lib/bounty";
 import { formatAgo, formatBps, formatDate, formatRegression, modelName, shorten } from "@/lib/format";
+import { OwnerPanel } from "@/components/owner";
 import type { BountyDetail, ChainEvent, Config, ReportExample, ScoreReport } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +89,10 @@ export default async function BountyPage({ params }: { params: Params }) {
           </div>
         </div>
       </header>
+
+      <div className="mt-6 empty:hidden">
+        <OwnerPanel bountyId={bounty.id} owner={bounty.owner} status={bounty.status} ownerPubkey={bounty.ownerPubkey} />
+      </div>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-10">

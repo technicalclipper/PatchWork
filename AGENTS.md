@@ -104,10 +104,12 @@ bash demo/scripts/testnet-smoke.sh
 | Agent: the loop | `uv run patchwork-agent run` (or `--bounty N --wait` for one bounty, followed to the result). Live check: `bash demo/scripts/testnet-agent-check.sh` |
 | Full flow on testnet (owner, evaluator, agent, web viewer; about 12 min) | `bash demo/scripts/testnet-agent-e2e.sh` (API running, demo data seeded) |
 | Web app | `npm run web` (http://localhost:3000; reads the API at `API_URL`, default http://localhost:8787). See [apps/README.md](apps/README.md) |
-| Web tests and build | `npm run test:web` and `npm run web:build` |
+| Web tests and build | `npm run test:web` (includes cross-checks against the Python sealing code) and `npm run web:build` |
+| Create a bounty with the web app's code, no browser | `node apps/web/scripts/create-bounty.ts --fresh` (new funded account) or `--owner pw-owner` |
+| Open a delivered fix with the web app's code | `node apps/web/scripts/open-fix.ts <bounty> <owner key file> [out.zip]` |
 | Agent: train offline | `uv run patchwork-agent train --spec demo/bounty/spec.json` (no chain or API; about 2 min on an RTX 3060) |
 | Agent tests | `uv run pytest agent/tests` |
-| Web app | _step 12–14_ |
+| Web app: trainer pages | _step 14_ |
 
 ## Environment variables
 

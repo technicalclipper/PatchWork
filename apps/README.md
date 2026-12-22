@@ -2,17 +2,17 @@
 
 ## `web/`: the Patchwork web app
 
-Next.js 16 (App Router, Turbopack), React 19, Tailwind 4 and the Stellar Wallets Kit. Pages render on the server from the [Patchwork API](../services/api/README.md), so the browser never talks to the API directly.
+Next.js 16 (App Router, Turbopack), React 19, Tailwind 4 and the Stellar Wallets Kit. Public pages render on the server from the [Patchwork API](../services/api/README.md). The poster pages run in the browser, because they need the wallet: they call the API at `NEXT_PUBLIC_API_URL`, Horizon and Soroban RPC, and sign with the connected wallet.
 
 ```bash
 npm install            # from the repo root
 npm run api            # the API, http://localhost:8787
 npm run web            # http://localhost:3000
-npm run test:web       # formatting and leaderboard logic
+npm run test:web       # formatting, leaderboard, data checks, sealing (cross-checked with the Python code)
 npm run web:build      # production build (also type-checks)
 ```
 
-Settings (`apps/web/.env.local`, see `.env.example`): `API_URL` (default `http://localhost:8787`), `NEXT_PUBLIC_TOKEN_SYMBOL` (default `PWUSD`), `NEXT_PUBLIC_EXPLORER_NETWORK` (`testnet` or `public`).
+Settings (`apps/web/.env.local`, see `.env.example`): `API_URL` (default `http://localhost:8787`), `NEXT_PUBLIC_API_URL` (the same API as the browser reaches it), `NEXT_PUBLIC_TOKEN_SYMBOL` (default `PWUSD`), `NEXT_PUBLIC_EXPLORER_NETWORK` (`testnet` or `public`).
 
 ### Pages
 
@@ -20,8 +20,16 @@ Settings (`apps/web/.env.local`, see `.env.example`): `API_URL` (default `http:/
 |---|---|
 | `/` Bounty board | Bounties by status (Open, Scoring, Settled, Refunded, All), sortable by newest, reward or deadline. Reward, target, best score, live countdown. Counts and total paid out. Refreshes while bounties are open |
 | `/bounties/<id>` Public bounty page | The failure, then the score scale: the base model's score, the target line and the winning (or leading) fix's score on the hidden test. Below it, the base model's and the fix's real answers on the public examples, from the evaluator's published report. Leaderboard with each fix's score, general-knowledge change and standing. Every contract event with Stellar Expert links. Terms, on-chain proof (contract, test-set commitment, evaluator, reveal) and the spec |
+| `/create` Create bounty | Four steps. **Model**: title, Hugging Face model id, task type (the ones the evaluator can score). **Failure**: what goes wrong, public examples and training data as JSONL, checked line by line in the browser. **Hidden test**: the test set (at least 20 examples), target score and regression limit. **Reward**: reward, entry fee, how long it stays open, minimum agent level; the balance, and on testnet the steps to get test tokens (Friendbot, a trustline, the API's faucet); the owner key to download. Then the browser seals the test set to the evaluator, uploads everything under one signature and calls `create_bounty` in one transaction |
+| `/mine` My bounties | The connected wallet's bounties grouped by stage (open, scoring, fix delivered, refunded), with escrow and fix counts |
+| `/fixes`, `/fixes/<id>` Delivered fixes | Settled bounties with a winning fix. The fix page opens the fix key with the owner key (saved in this browser, or loaded from the key file), decrypts the adapter, checks it against the on-chain fix hash, lists its files and downloads it; with the hidden-test score, the general-knowledge change, the before/after on the public examples, proof links and a PEFT snippet to load it |
+| `/payments` Payments | Rewards locked, paid to winners and refunded, from the contract's events, with totals and escrow |
 
-Not built yet: the poster pages (Create bounty, My bounties, Delivered fixes) in step 13 and the trainer pages (Dashboard, Live console, History) in step 14 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui).
+On a bounty's page, the owner sees a banner linking to the fix.
+
+**What stays in the browser.** The hidden test set leaves it only sealed to the evaluator, and only its hash goes on-chain. Each bounty gets its own X25519 owner key, made in the browser and saved there (`localStorage`) and as a file the owner downloads (hex, the same format as `patchwork-seal keygen`). The winning fix is decrypted in the browser.
+
+Not built yet: the trainer pages (Dashboard, Live console, History), step 14 of [docs/PLAN.md](../docs/PLAN.md#14-product-and-ui).
 
 ### Design
 
@@ -39,6 +47,18 @@ The **Posting / Training** switch in the sidebar picks which pages the sidebar l
 | `src/components/providers.tsx` | Role, theme and wallet state (Stellar Wallets Kit, loaded in the browser only) |
 | `src/components/shell.tsx` | Sidebar, role switch, wallet menu, theme toggle |
 | `src/components/ui.tsx` | Badges, hashes, amounts, the score scale, empty and error states |
+| `src/app/create/wizard.tsx` | Create bounty wizard |
+| `src/app/fixes/[id]/` | Opening a delivered fix |
+| `src/components/owner.tsx` | My bounties, Delivered fixes list, Payments, the owner banner |
+| `src/components/funding.tsx` | Balance and testnet funding steps |
+| `src/components/form.tsx` | Fields, file drop, buttons, notices, the wallet gate |
 | `src/lib/api.ts` | Server-side API reads |
+| `src/lib/browser.ts` | Browser-side calls: uploads, faucet, trustline, `create_bounty` with the wallet |
+| `src/lib/create.ts` | Builds the spec, the sealed test set and the on-chain parameters |
+| `src/lib/seal.ts` | libsodium in the browser: owner keys, sealing the test set, opening fixes |
+| `src/lib/tasks.ts` | Task types and JSONL checks |
+| `src/lib/owner-keys.ts` | Owner keys kept in the browser and key files |
+| `src/lib/zip.ts` | Lists a zip archive's files |
+| `scripts/` | The same code from Node: create a bounty, open a fix |
 | `src/lib/bounty.ts` | Phases, leaderboard order and each fix's standing |
 | `src/lib/format.ts` | Amounts, scores, IDs and times |

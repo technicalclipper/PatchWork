@@ -21,6 +21,29 @@ const Icon = {
       <path d="M2.5 6.5h11M6.5 6.5v7" />
     </svg>
   ),
+  plus: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M8 3.5v9M3.5 8h9" strokeLinecap="round" />
+    </svg>
+  ),
+  stack: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M8 2.5 13.5 5 8 7.5 2.5 5 8 2.5Z" strokeLinejoin="round" />
+      <path d="m2.5 8 5.5 2.5L13.5 8M2.5 11 8 13.5l5.5-2.5" strokeLinejoin="round" />
+    </svg>
+  ),
+  key: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <circle cx="5.5" cy="10.5" r="3" />
+      <path d="m7.75 8.25 5.75-5.75M11 5l1.5 1.5" strokeLinecap="round" />
+    </svg>
+  ),
+  receipt: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <path d="M3.5 2.5h9v11l-1.5-1-1.5 1-1.5-1-1.5 1-1.5-1-1.5 1v-11Z" strokeLinejoin="round" />
+      <path d="M6 6h4M6 9h4" strokeLinecap="round" />
+    </svg>
+  ),
   search: (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
       <circle cx="7" cy="7" r="4.25" />
@@ -34,7 +57,13 @@ const Icon = {
  * bounties, Delivered fixes) and the trainer pages (Dashboard, Live, History).
  */
 const NAV: Record<Role, NavItem[]> = {
-  posting: [{ href: "/", label: "Bounty board", icon: Icon.board, match: (p) => p === "/" || p.startsWith("/bounties") }],
+  posting: [
+    { href: "/", label: "Bounty board", icon: Icon.board, match: (p) => p === "/" || p.startsWith("/bounties") },
+    { href: "/create", label: "Create bounty", icon: Icon.plus, match: (p) => p === "/create" },
+    { href: "/mine", label: "My bounties", icon: Icon.stack, match: (p) => p === "/mine" },
+    { href: "/fixes", label: "Delivered fixes", icon: Icon.key, match: (p) => p.startsWith("/fixes") },
+    { href: "/payments", label: "Payments", icon: Icon.receipt, match: (p) => p === "/payments" },
+  ],
   training: [{ href: "/", label: "Find bounties", icon: Icon.search, match: (p) => p === "/" || p.startsWith("/bounties") }],
 };
 
