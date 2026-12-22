@@ -165,6 +165,12 @@ def cmd_reveal(args) -> int:
     return 0
 
 
+def cmd_publish_report(args) -> int:
+    for out in _evaluator(args.device).rescore_for_report(args.bounty_id):
+        print(out)
+    return 0
+
+
 def cmd_run(args) -> int:
     _evaluator(args.device).run(interval=args.interval)
     return 0
@@ -232,6 +238,11 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("bounty_id", type=int)
         c.add_argument("--device")
         c.set_defaults(func=func)
+
+    pr = sub.add_parser("publish-report", help="publish public score reports for a bounty's scored fixes (re-scores older ones)")
+    pr.add_argument("bounty_id", type=int)
+    pr.add_argument("--device")
+    pr.set_defaults(func=cmd_publish_report)
 
     run = sub.add_parser("run", help="watch registered bounties and act when due")
     run.add_argument("--interval", type=float, default=15.0)

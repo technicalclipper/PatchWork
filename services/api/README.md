@@ -115,7 +115,7 @@ Then `PUT` the bytes to `uploadUrl` within 15 minutes. The file is only stored i
 | `test_set` | `test-sets/<sha256>.sealed` | 50 MB | **no**: only the evaluator reads it |
 | `reveal` | `reveals/<sha256>.jsonl` | 50 MB | yes |
 
-`GET /files` serves only the public folders plus `demo/`. Paths with `..`, hidden parts or backslashes are refused.
+`GET /files` serves only the public folders plus `demo/` and `reports/` (the evaluator's public score reports; each submission links its report as `reportUrl` once the evaluator has published it). Paths with `..`, hidden parts or backslashes are refused.
 
 ### Live console
 

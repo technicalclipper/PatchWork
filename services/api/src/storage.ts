@@ -39,7 +39,12 @@ export const KINDS = {
 
 export type KindName = keyof typeof KINDS;
 
-export const PUBLIC_PREFIXES = ["demo/", ...Object.values(KINDS).filter((k) => k.public).map((k) => `${k.dir}/`)];
+/**
+ * Public files: the demo data, public kinds, and the evaluator's published
+ * score reports (reports/<bounty>-<submission>.json: on-chain scores plus base
+ * vs fixed answers on the public examples).
+ */
+export const PUBLIC_PREFIXES = ["demo/", "reports/", ...Object.values(KINDS).filter((k) => k.public).map((k) => `${k.dir}/`)];
 
 export const UPLOAD_TTL_SECONDS = 15 * 60;
 

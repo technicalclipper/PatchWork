@@ -187,3 +187,49 @@ def test_score_is_reused_when_posting_failed(world):
 
     assert calls == [1]  # scored once, posted on the retry
     assert chain.calls == [("post_score", 1, 9000, 0)]
+
+
+def test_posted_scores_are_published_without_private_fields(world):
+    subs = [world["submit"](1, b"9000,-50")]
+    chain = FakeContract(make_bounty(world["owner_pk"], submission_count=1), subs, now=500)
+    ev = world["evaluator"](chain)
+    # A scorer report with private working fields next to the public ones.
+    real = ev.score_fix
+    ev.score_fix = lambda *a: {**real(*a), "examples": [{"id": "p1", "base": "yes", "patched": "no"}],
+                               "seconds": 3.1, "adapter_base_model": "x", "secret_note": "never published"}
+    ev.score_pending(1)
+    published = json.loads((ev.storage_dir / "reports" / "1-1.json").read_text())
+    assert published["score_bps"] == 9000 and published["tx"] and published["examples"][0]["patched"] == "no"
+    assert "secret_note" not in published and "seconds" not in published
+
+
+def test_rescore_for_report_checks_the_chain_score(world):
+    subs = [world["submit"](1, b"9000,-50")]
+    chain = FakeContract(make_bounty(world["owner_pk"], submission_count=1), subs, now=500)
+    ev = world["evaluator"](chain)
+    ev.score_pending(1)  # an old-style report: no examples
+    real = ev.score_fix
+    ev.score_fix = lambda *a: {**real(*a), "examples": [{"id": "p1"}]}
+    out = ev.rescore_for_report(1)
+    assert out[0].action == "report-published"
+    assert json.loads((ev.storage_dir / "reports" / "1-1.json").read_text())["examples"] == [{"id": "p1"}]
+    assert len(chain.calls) == 1  # nothing new posted
+
+    ev2 = world["evaluator"](chain)
+    (ev2.reports_dir / "1-1.json").write_text(json.dumps({"score_bps": 9000, "tx": "t"}))
+    ev2.score_fix = lambda *a: {"score_bps": 8000, "regression_bps": 0, "examples": [{"id": "p1"}]}
+    with pytest.raises(RuntimeError, match="chain has 9000"):
+        ev2.rescore_for_report(1)
+
+
+def test_compare_lists_base_and_fixed_answers():
+    from patchwork_eval.score import Result
+    from patchwork_eval.tasks import SARCASM
+
+    from patchwork_evaluator.scoring import compare
+
+    examples = [{"id": "a", "text": "area man wins", "label": "sarcastic"}, {"id": "b", "text": "rates rise", "label": "not_sarcastic"}]
+    base = Result("sarcasm", 2, 1, 5000, [{"gold": 0, "pred": 0}, {"gold": 1, "pred": 0}])
+    fixed = Result("sarcasm", 2, 2, 10000, [{"gold": 0, "pred": 0}, {"gold": 1, "pred": 1}])
+    rows = compare(SARCASM, examples, base, fixed)
+    assert rows[1] == {"id": "b", "input": "rates rise", "answer": "no", "base": "yes", "patched": "no"}

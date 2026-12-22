@@ -56,6 +56,15 @@ class Outcome:
         return f"#{self.bounty_id} {self.action}: {json.dumps(self.detail)}"
 
 
+#: What a published score report shows. All of it is on-chain or public already.
+PUBLIC_REPORT_FIELDS = (
+    "bounty_id", "submission_id", "agent", "fix_hash", "tx",
+    "score_bps", "regression_bps", "base_regression_bps", "patched_regression_bps",
+    "clean", "eligible", "test_total", "regression_total", "rejected",
+    "public_base_bps", "public_patched_bps", "examples",
+)
+
+
 class Evaluator:
     def __init__(
         self,
@@ -116,7 +125,49 @@ class Evaluator:
             score, regression = report["score_bps"], report["regression_bps"]
         tx = self.contract.post_score(bounty.id, sub.id, score, regression)
         self._save_report(bounty.id, sub.id, {**report, "tx": tx})
+        self.publish_report(bounty.id, sub.id)
         return Outcome(bounty.id, "scored", {"submission": sub.id, "score": score, "regression": regression, "tx": tx})
+
+    def publish_report(self, bounty_id: int, submission_id: int) -> Path | None:
+        """Writes the public part of a posted score report where the API serves
+        it (reports/<bounty>-<submission>.json under STORAGE_DIR): the scores
+        that are on-chain anyway, and base vs fixed answers on the public
+        examples. Nothing about the hidden test set beyond its totals."""
+        report = self._load_report(bounty_id, submission_id)
+        if not report or "tx" not in report:
+            return None
+        public = {k: report[k] for k in PUBLIC_REPORT_FIELDS if k in report}
+        path = self.storage_dir / "reports" / f"{bounty_id}-{submission_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(public, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def rescore_for_report(self, bounty_id: int) -> list[Outcome]:
+        """Re-scores already-posted submissions to add the public before/after
+        answers to their reports (for fixes scored before reports had them).
+        Checks the new score matches the on-chain one; posts nothing."""
+        from .scoring import open_submission
+
+        reg = self._registration(bounty_id)
+        bounty = self.contract.get_bounty(bounty_id)
+        outcomes = []
+        for sub in self.contract.submissions(bounty):
+            report = self._load_report(bounty.id, sub.id)
+            if sub.score is None or report is None or "rejected" in report:
+                continue
+            if not report.get("examples"):
+                blob = fetch_blob(sub.blob_uri, self.storage_dir)
+                archive = open_submission(blob, sub.sealed_key, sub.fix_hash, self.secret)
+                fresh = self.score_fix(reg, bounty, archive, sub.fix_hash)
+                if fresh["score_bps"] != sub.score:
+                    raise RuntimeError(
+                        f"submission {sub.id}: re-scored {fresh['score_bps']} but the chain has {sub.score}"
+                    )
+                report = {**fresh, **{k: v for k, v in report.items() if k not in fresh}}
+                self._save_report(bounty.id, sub.id, report)
+            path = self.publish_report(bounty.id, sub.id)
+            outcomes.append(Outcome(bounty.id, "report-published", {"submission": sub.id, "path": str(path)}))
+        return outcomes
 
     def _load_report(self, bounty_id: int, submission_id: int) -> dict | None:
         path = self.reports_dir / f"{bounty_id}-{submission_id}.json"

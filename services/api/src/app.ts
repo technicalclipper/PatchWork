@@ -152,7 +152,10 @@ export function createApp(deps: AppDeps): Hono {
     regression: s.regression,
     clean: s.clean,
     eligible: s.eligible,
+    // The evaluator's public score report, once it has posted the score.
+    reportUrl: storage.exists(reportPath(s)) ? `${settings.publicUrl}/files/${reportPath(s)}` : null,
   });
+  const reportPath = (s: ChainSubmission) => `reports/${s.bountyId}-${s.id}.json`;
 
   let configCache: ChainConfig | null = null;
   const agentCache = new Map<string, { at: number; stats: AgentStats; level: number }>();

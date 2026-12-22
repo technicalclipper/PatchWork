@@ -23,6 +23,8 @@ A fix that can't be opened, doesn't match its hash or doesn't load is posted as 
 
 Per-fix reports are saved in `.data/evaluator/reports/<bounty>-<submission>.json`.
 
+After posting a score, the evaluator also publishes a public report to `reports/<bounty>-<submission>.json` in the API's storage, which the bounty page reads. It holds only what is on-chain or public already: the scores and regression, the totals, and the base model's and the fixed model's answers on the bounty's **public** examples (never the hidden test set). `publish-report` adds these answers to fixes scored before reports had them: it re-scores the fix, refuses if the score differs from the on-chain one, and posts nothing.
+
 ## Commands
 
 ```bash
@@ -35,6 +37,7 @@ uv run patchwork-evaluator score 3                # score unscored fixes, post s
 uv run patchwork-evaluator settle 3
 uv run patchwork-evaluator reveal 3
 uv run patchwork-evaluator run                    # all of the above, every 15 s
+uv run patchwork-evaluator publish-report 3       # public before/after report for already-scored fixes
 uv run patchwork-evaluator score-fix ...          # score one sealed fix offline
 ```
 

@@ -119,6 +119,17 @@ describe("api routes", () => {
     assert.equal(settled.submissions[0].score, 9000);
     assert.equal(settled.submissions[0].blobUrl, `${PUBLIC_URL}/files/fixes/${"ef".repeat(32)}.sealed`);
     assert.equal("sealedKey" in settled.submissions[0], false);
+    assert.equal(settled.submissions[0].reportUrl, null);
+  });
+
+  test("links and serves the evaluator's published score report", async () => {
+    mkdirSync(join(root, "reports"), { recursive: true });
+    writeFileSync(join(root, "reports", "3-1.json"), JSON.stringify({ score_bps: 9000, examples: [] }));
+    const settled = (await json(app, "/bounties/3")).body;
+    assert.equal(settled.submissions[0].reportUrl, `${PUBLIC_URL}/files/reports/3-1.json`);
+    const file = await app.request("/files/reports/3-1.json");
+    assert.equal(file.status, 200);
+    assert.equal(((await file.json()) as { score_bps: number }).score_bps, 9000);
   });
 
   test("a bounty not indexed yet is read from the chain", async () => {

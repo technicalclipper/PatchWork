@@ -7,16 +7,17 @@ evaluator process can score many fixes.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from patchwork_eval.data import read_jsonl
 from patchwork_eval.model import load
-from patchwork_eval.score import evaluate
+from patchwork_eval.score import Result, evaluate
 from patchwork_eval.tasks import MMLU, Task, get_task
 from patchwork_seal import FixError, open_fix, unpack_adapter
 
@@ -31,6 +32,9 @@ class BountyData:
     max_regression_bps: int
     hidden_test: list[dict]
     regression: list[dict]
+    #: The bounty's public examples: scored with and without the fix for the
+    #: public before/after view (they are public already, so nothing leaks).
+    public_examples: list[dict] = field(default_factory=list)
 
     @classmethod
     def from_files(cls, spec_path: Path, hidden_test_path: Path, root: Path) -> "BountyData":
@@ -42,6 +46,11 @@ class BountyData:
             max_regression_bps=int(spec["max_regression_bps"]),
             hidden_test=read_jsonl(hidden_test_path),
             regression=read_jsonl(root / spec["data"]["regression"]),
+            public_examples=(
+                read_jsonl(root / spec["data"]["public_examples"])
+                if spec["data"].get("public_examples")
+                else []
+            ),
         )
 
 
@@ -62,6 +71,12 @@ class ScoreReport:
     regression_total: int
     adapter_base_model: str | None
     seconds: float
+    #: Base and patched answers on the public examples:
+    #: {id, input, answer, base, patched}, answers as the task's choice words.
+    examples: list[dict] = field(default_factory=list)
+    #: Public-example scores without and with the fix.
+    public_base_bps: int | None = None
+    public_patched_bps: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -81,17 +96,24 @@ class Scorer:
     def __init__(self, base_model: str, device: str | None = None):
         self.base_model = base_model
         self.model, self.tokenizer = load(base_model, device=device)
-        self._base_scores: dict[int, int] = {}
+        self._base: dict[str, Result] = {}
+
+    def base_result(self, task: Task, examples: list[dict]) -> Result:
+        """The unmodified base model's result, cached by the dataset's content."""
+        key = task.name + ":" + hashlib.sha256(json.dumps(examples, sort_keys=True).encode()).hexdigest()
+        if key not in self._base:
+            self._base[key] = evaluate(self.model, self.tokenizer, task, examples)
+        return self._base[key]
 
     def base_score(self, task: Task, examples: list[dict]) -> int:
-        """Score of the unmodified base model (cached per dataset)."""
-        key = id(examples)
-        if key not in self._base_scores:
-            self._base_scores[key] = evaluate(self.model, self.tokenizer, task, examples).score_bps
-        return self._base_scores[key]
+        return self.base_result(task, examples).score_bps
 
     def score_adapter(self, adapter_dir: Path, bounty: BountyData) -> tuple[int, int]:
         """(hidden-test score, regression-set score) with the adapter attached."""
+        test, reg, _ = self._score_adapter(adapter_dir, bounty)
+        return test, reg
+
+    def _score_adapter(self, adapter_dir: Path, bounty: BountyData) -> tuple[int, int, Result | None]:
         from peft import PeftModel
 
         try:
@@ -102,10 +124,15 @@ class Scorer:
         try:
             test = evaluate(patched, self.tokenizer, bounty.task, bounty.hidden_test)
             reg = evaluate(patched, self.tokenizer, MMLU, bounty.regression)
+            public = (
+                evaluate(patched, self.tokenizer, bounty.task, bounty.public_examples)
+                if bounty.public_examples
+                else None
+            )
         finally:
             # Detach the LoRA layers so the next fix starts from the clean base.
             self.model = patched.unload()
-        return test.score_bps, reg.score_bps
+        return test.score_bps, reg.score_bps, public
 
     def score_fix(self, bounty: BountyData, archive: bytes, fix_hash: str, work_dir: Path) -> ScoreReport:
         """Unpacks and scores one fix archive (already opened with `open_submission`)."""
@@ -119,7 +146,10 @@ class Scorer:
             adapter_dir = unpack_adapter(archive, tmp)
             config = json.loads((adapter_dir / "adapter_config.json").read_text(encoding="utf-8"))
             base_reg = self.base_score(MMLU, bounty.regression)
-            score, patched_reg = self.score_adapter(adapter_dir, bounty)
+            base_public = (
+                self.base_result(bounty.task, bounty.public_examples) if bounty.public_examples else None
+            )
+            score, patched_reg, public = self._score_adapter(adapter_dir, bounty)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -137,4 +167,25 @@ class Scorer:
             regression_total=len(bounty.regression),
             adapter_base_model=config.get("base_model_name_or_path"),
             seconds=round(time.time() - t0, 1),
+            examples=compare(bounty.task, bounty.public_examples, base_public, public),
+            public_base_bps=base_public.score_bps if base_public else None,
+            public_patched_bps=public.score_bps if public else None,
         )
+
+
+def compare(task: Task, examples: list[dict], base: Result | None, patched: Result | None) -> list[dict]:
+    """Per-example answers without and with the fix, as the task's choice words."""
+    if base is None or patched is None:
+        return []
+    rows = []
+    for ex, b, p in zip(examples, base.predictions, patched.predictions):
+        rows.append(
+            {
+                "id": ex.get("id"),
+                "input": ex.get("text") or ex.get("question") or "",
+                "answer": task.choices[b["gold"]],
+                "base": task.choices[b["pred"]],
+                "patched": task.choices[p["pred"]],
+            }
+        )
+    return rows
