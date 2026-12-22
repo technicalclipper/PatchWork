@@ -8,10 +8,11 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { uploadMessage, verifySigned } from "./auth.ts";
+import { batchUploadMessage, uploadMessage, verifySigned } from "./auth.ts";
 import { ContractError, type AgentStats, type ChainConfig, type ChainReader, type ChainSubmission } from "./chain.ts";
 import { effectiveStatus, type BountyRow, type Db } from "./db.ts";
 import type { EntryGate } from "./entry.ts";
+import { FaucetError, type Faucet } from "./faucet.ts";
 import type { Indexer } from "./indexer.ts";
 import { contentTypeFor, KINDS, Storage, StorageError, UPLOAD_TTL_SECONDS, type KindName } from "./storage.ts";
 
@@ -24,6 +25,8 @@ export interface AppDeps {
   storage: Storage;
   /** Missing when no evaluator key is configured: paid entry is then switched off. */
   entry?: EntryGate | undefined;
+  /** Testnet token faucet; missing when FAUCET_SECRET is not set. */
+  faucet?: Faucet | undefined;
   settings: {
     publicUrl: string;
     webOrigin: string;
@@ -33,6 +36,8 @@ export interface AppDeps {
     evaluatorSealKey: string;
     /** CAIP-2 id used for x402 payments, e.g. "stellar:testnet". */
     x402Network: string;
+    /** Horizon, for classic account reads (balances, trustlines) in the web app. */
+    horizonUrl?: string;
   };
 }
 
@@ -75,6 +80,10 @@ const ListQuery = z.object({
 const ActivityQuery = z.object({
   bounty: z.coerce.number().int().positive().optional(),
   account: z.string().optional(),
+  /** Events on any bounty this address owns. */
+  owner: z.string().optional(),
+  /** Comma-separated event types, e.g. "bounty_created,settled,refunded". */
+  types: z.string().max(200).optional(),
   before: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
@@ -89,6 +98,23 @@ const UploadRequest = z.object({
   signature: z.string().max(200),
   /** Required for fixes: the signer must have entered this bounty. */
   bountyId: z.number().int().positive().optional(),
+});
+
+const BatchUploadRequest = z.object({
+  address: z.string(),
+  /** SEP-53 signature (base64) of batchUploadMessage(files). */
+  signature: z.string().max(200),
+  /** Bounty files: not fixes, which need an entry and go one at a time. */
+  files: z
+    .array(
+      z.object({
+        kind: z.enum(Object.keys(KINDS).filter((k) => k !== "fix") as [KindName, ...KindName[]]),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex characters"),
+        size: z.number().int().positive(),
+      }),
+    )
+    .min(1)
+    .max(8),
 });
 
 const LiveQuery = z.object({
@@ -190,6 +216,7 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({
       networkPassphrase: settings.networkPassphrase,
       rpcUrl: settings.rpcUrl,
+      horizonUrl: settings.horizonUrl ?? null,
       contractId: settings.contractId,
       token: { contractId: configCache.token, decimals: TOKEN_DECIMALS },
       evaluator: configCache.evaluator,
@@ -207,6 +234,7 @@ export function createApp(deps: AppDeps): Hono {
         watch: `${settings.publicUrl.replace(/^http/, "ws")}/live/{agent}`,
         publish: `${settings.publicUrl.replace(/^http/, "ws")}/live/{agent}/publish`,
       },
+      faucet: deps.faucet ? { enabled: true, ...deps.faucet.info() } : { enabled: false },
       uploadQuotaBytesPerDay: DAILY_UPLOAD_QUOTA,
       uploads: Object.fromEntries(
         Object.entries(KINDS).map(([name, k]) => [name, { maxBytes: k.maxBytes, public: k.public }]),
@@ -292,7 +320,14 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get("/activity", (c) => {
     const q = parse(ActivityQuery, c.req.query());
-    const items = db.events({ bountyId: q.bounty, account: q.account, before: q.before, limit: q.limit });
+    const items = db.events({
+      bountyId: q.bounty,
+      account: q.account,
+      owner: q.owner,
+      types: q.types?.split(",").filter(Boolean),
+      before: q.before,
+      limit: q.limit,
+    });
     return c.json({ items, next: items.length === q.limit ? (items.at(-1)?.id ?? null) : null });
   });
 
@@ -311,29 +346,47 @@ export function createApp(deps: AppDeps): Hono {
         throw new HttpError(403, `${req.address} has not entered bounty ${bountyId}`);
       }
     }
-    const path = Storage.pathFor(req.kind, req.sha256);
-    const uri = Storage.uri(path);
-    if (storage.exists(path)) return c.json({ uri, path, exists: true }, 200);
+    checkQuota(req.address, [req]);
+    const grant = grantUpload(req.address, req.kind, req.sha256, req.size);
+    return c.json(grant, grant.exists ? 200 : 201);
+  });
 
+  // Several bounty files under one signature (the web app's create flow).
+  app.post("/uploads/batch", async (c) => {
+    const req = parse(BatchUploadRequest, await c.req.json());
+    if (!verifySigned(req.address, batchUploadMessage(req.files), req.signature)) {
+      throw new HttpError(401, "signature does not match: sign batchUploadMessage(files) with SEP-53");
+    }
+    checkQuota(req.address, req.files);
+    return c.json({ files: req.files.map((f) => grantUpload(req.address, f.kind, f.sha256, f.size)) }, 201);
+  });
+
+  function checkQuota(address: string, files: { sha256: string; size: number }[]): void {
     const day = new Date(indexer.ledgerTime() * 1000).toISOString().slice(0, 10);
-    if (!db.hasUploadGrant(req.address, req.sha256) && db.uploadedToday(req.address, day) + req.size > DAILY_UPLOAD_QUOTA) {
+    const fresh = files.filter((f) => !db.hasUploadGrant(address, f.sha256));
+    const adding = fresh.reduce((sum, f) => sum + f.size, 0);
+    if (adding > 0 && db.uploadedToday(address, day) + adding > DAILY_UPLOAD_QUOTA) {
       throw new HttpError(429, `daily upload quota of ${DAILY_UPLOAD_QUOTA} bytes reached`);
     }
-    const token = storage.grant(req.kind, req.sha256, req.size);
-    db.grantUpload(req.address, req.sha256, req.kind, req.size, day);
-    return c.json(
-      {
-        uri,
-        path,
-        exists: false,
-        uploadUrl: `${settings.publicUrl}/uploads/${token}`,
-        method: "PUT",
-        maxBytes: req.size,
-        expiresAt: Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS,
-      },
-      201,
-    );
-  });
+  }
+
+  function grantUpload(address: string, kind: KindName, sha256: string, size: number) {
+    const path = Storage.pathFor(kind, sha256);
+    const uri = Storage.uri(path);
+    if (storage.exists(path)) return { uri, path, exists: true as const };
+    const day = new Date(indexer.ledgerTime() * 1000).toISOString().slice(0, 10);
+    const token = storage.grant(kind, sha256, size);
+    db.grantUpload(address, sha256, kind, size, day);
+    return {
+      uri,
+      path,
+      exists: false as const,
+      uploadUrl: `${settings.publicUrl}/uploads/${token}`,
+      method: "PUT" as const,
+      maxBytes: size,
+      expiresAt: Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS,
+    };
+  }
 
   app.put("/uploads/:token", async (c) => {
     const grant = storage.verify(c.req.param("token"));
@@ -344,6 +397,19 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.get("/files/*", (c) => serveFile(c, storage));
+
+  // Testnet only: sends the demo token to a wallet that trusts it.
+  app.post("/faucet", async (c) => {
+    if (!deps.faucet) throw new HttpError(404, "no faucet on this API (testnet only, needs FAUCET_SECRET)");
+    const body = (await c.req.json().catch(() => ({}))) as { address?: unknown };
+    try {
+      const sent = await deps.faucet.give(String(body.address ?? ""));
+      return c.json(sent, 200);
+    } catch (e) {
+      if (e instanceof FaucetError) return c.json({ error: e.message, code: e.code }, e.status);
+      throw e;
+    }
+  });
 
   // ---- paid entry (x402) ----------------------------------------------------
 

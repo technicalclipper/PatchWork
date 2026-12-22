@@ -23,6 +23,8 @@ import { enterBounty, openLive } from "./client.ts";
 import { loadEnvFile, loadSettings, ROOT, type Settings } from "./config.ts";
 import { Db } from "./db.ts";
 import { EntryGate } from "./entry.ts";
+import { Faucet } from "./faucet.ts";
+import { Horizon } from "@stellar/stellar-sdk";
 import { describeError, Indexer } from "./indexer.ts";
 import { attachLive, LiveHub } from "./live.ts";
 import { storageFetcher } from "./specs.ts";
@@ -84,13 +86,32 @@ async function buildEntryGate(settings: Settings, chain: RpcChain, db: Db, index
   });
 }
 
+async function buildFaucet(settings: Settings): Promise<Faucet | undefined> {
+  if (!settings.faucetSecret) return undefined;
+  try {
+    const faucet = new Faucet({
+      issuer: await resolveKeypair(settings.faucetSecret),
+      asset: settings.faucetAsset,
+      amount: settings.faucetAmount,
+      networkPassphrase: settings.networkPassphrase,
+      horizon: new Horizon.Server(settings.horizonUrl),
+    });
+    log(`testnet faucet on: ${settings.faucetAmount} ${faucet.info().code} per address per day`);
+    return faucet;
+  } catch (error) {
+    log(`faucet off: ${describeError(error)}`);
+    return undefined;
+  }
+}
+
 async function runServe(settings: Settings): Promise<void> {
   let hub: LiveHub | undefined;
   const deps = build(settings, () => hub!);
   hub = new LiveHub(deps.db);
   await warnOnClockDrift(deps.chain).catch((error: unknown) => log(`could not read ledger time: ${describeError(error)}`));
   const entry = await buildEntryGate(settings, deps.chain, deps.db, deps.indexer);
-  const app = createApp({ ...deps, entry, settings });
+  const faucet = await buildFaucet(settings);
+  const app = createApp({ ...deps, entry, faucet, settings });
   const controller = new AbortController();
   const indexing = deps.indexer.run(controller.signal);
   const server = serve({ fetch: app.fetch, port: settings.port }, (info) => {

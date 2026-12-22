@@ -23,7 +23,9 @@ It reads the repo's `.env` (see [.env.example](../../.env.example)); with no `.e
 | `WEB_URL` | `http://localhost:3000` | Allowed CORS origin |
 | `API_UPLOAD_SECRET` | random per start | HMAC key for upload tokens. Set it so tokens survive restarts |
 | `INDEXER_POLL_MS` | `5000` | How often to read new contract events |
-| `STELLAR_HORIZON_URL` | testnet Horizon | Used by the x402 facilitator to estimate ledger close times |
+| `STELLAR_HORIZON_URL` | testnet Horizon | Used by the x402 facilitator to estimate ledger close times, and by the faucet |
+| `FAUCET_SECRET` | none | Testnet only: the bounty token's issuer (`S...` or a CLI identity such as `pw-usdc-issuer`). Turns on `POST /faucet` |
+| `FAUCET_AMOUNT` | `1000` | Whole tokens per address per day |
 
 > **Keep the computer's clock in sync.** The x402 Stellar facilitator sets its settlement transaction's expiry from the local clock, so a clock that is minutes off makes every payment fail as expired. The API prints a warning at startup when the clock is more than a minute off the network. Everything else uses ledger time.
 
@@ -39,12 +41,14 @@ All responses are JSON. Token amounts are integer strings in token units (7 deci
 | `GET /agents/:address` | On-chain stats and level, plus the agent's submissions, entries and events |
 | `GET /agents/:address/live?run=&before=&limit=` | Stored live-console events, oldest first |
 | `GET /agents/:address/runs` | The agent's runs (training history): event count, first and last time |
-| `GET /activity?bounty=&account=&before=&limit=` | Contract events, newest first. Page with `before=<next>` |
+| `GET /activity?bounty=&account=&owner=&types=&before=&limit=` | Contract events, newest first. `owner`: events on that address's bounties; `types`: comma-separated event types. Page with `before=<next>` |
 | `GET /payments?agent=&failed=1` | Entry fees paid over x402; `failed=1` shows payments whose `register_entry` failed |
-| `GET /config` | Contract and token IDs, evaluator address, the X25519 key agents seal fixes to, x402 and live URLs, upload limits |
+| `GET /config` | Contract and token IDs, RPC and Horizon URLs, evaluator address, the X25519 key fixes and hidden test sets are sealed to, x402 and live URLs, upload limits, the faucet |
 | `GET /stats` | Counts and total paid out |
 | `GET /health` | Latest ledger, ledger time and how far the indexer has read |
 | `POST /uploads` | A signed request for an upload URL (see below) |
+| `POST /uploads/batch` | Several bounty files under one signature (see below) |
+| `POST /faucet` | Testnet only: `{"address": "G..."}` gets `FAUCET_AMOUNT` test tokens, once a day. 409 with `code` `no_account` or `no_trustline` if the account can't receive them yet |
 | `PUT /uploads/:token` | The file's bytes |
 | `GET /files/<path>` | A public stored file |
 | `WS /live/:agent` | Watch an agent's live console |
@@ -102,6 +106,16 @@ patchwork:upload:<kind>:<sha256>:<size>:<bountyId or 0>
 ```
 
 Then `PUT` the bytes to `uploadUrl` within 15 minutes. The file is only stored if its size and sha256 match, so the `uri` commits to the content and can go on-chain (`spec_uri`, `blob_uri`) straight away. If the file is already stored the answer has `"exists": true` and no upload URL.
+
+**Batch** (the web app's create flow): one signature for up to 8 bounty files, never fixes.
+
+```http
+POST /uploads/batch
+{"address": "G...", "signature": "<base64>",
+ "files": [{"kind": "examples", "sha256": "...", "size": 4812}, {"kind": "spec", ...}]}
+```
+
+signed over `patchwork:uploads:<kind>:<sha256>:<size>,<kind>:<sha256>:<size>,...`. The answer has one grant per file, in order, shaped as above.
 
 - **Fixes** need `bountyId`, and the signer must have entered that bounty (checked on-chain).
 - **Everything else** (an owner's spec, examples, test set) needs a valid signature and counts toward a quota of 2 GB per signer per day. Each file counts once.

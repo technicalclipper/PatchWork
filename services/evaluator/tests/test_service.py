@@ -3,6 +3,7 @@ import hashlib
 import json
 
 import pytest
+from pathlib import Path
 
 from patchwork_evaluator.chain import Bounty, Submission
 from patchwork_evaluator.registry import CommitmentMismatch, Registration, Registry
@@ -28,6 +29,9 @@ class FakeContract:
 
     def submissions(self, bounty):
         return list(self.subs)
+
+    def bounty_count(self):
+        return self.bounty.id
 
     def latest_ledger_time(self):
         return self.now
@@ -233,3 +237,58 @@ def test_compare_lists_base_and_fixed_answers():
     fixed = Result("sarcasm", 2, 2, 10000, [{"gold": 0, "pred": 0}, {"gold": 1, "pred": 1}])
     rows = compare(SARCASM, examples, base, fixed)
     assert rows[1] == {"id": "b", "input": "rates rise", "answer": "no", "base": "yes", "patched": "no"}
+
+
+def test_discovers_a_bounty_sealed_to_the_evaluator(world, tmp_path):
+    from nacl.public import PublicKey, SealedBox
+
+    ev = world["evaluator"](None)
+    storage = ev.storage_dir
+    test = b'{"id": "h1", "text": "area man", "label": "sarcastic"}\n'
+    salt = bytes(range(32))
+    from patchwork_seal.crypto import public_key
+    sealed = SealedBox(PublicKey(public_key(ev.secret))).encrypt(salt + test)
+    (storage / "test-sets").mkdir(parents=True)
+    (storage / "test-sets" / "t.sealed").write_bytes(sealed)
+    (storage / "examples").mkdir(parents=True)
+    (storage / "examples" / "pub.jsonl").write_text('{"id": "p1", "text": "x", "label": "sarcastic"}\n')
+    spec = {"title": "Web bounty", "task": "sarcasm", "model": {"base": "Qwen/Qwen2.5-0.5B-Instruct"},
+            "target_score_bps": 8000, "max_regression_bps": 200,
+            "data": {"public_examples": "patchwork://examples/pub.jsonl", "regression": "demo/bounty/regression.jsonl"},
+            "hidden_test": {"sealed": "patchwork://test-sets/t.sealed"}}
+    (storage / "specs").mkdir(parents=True)
+    (storage / "specs" / "s.json").write_text(json.dumps(spec))
+
+    good = make_bounty(world["owner_pk"], id=2, spec_uri="patchwork://specs/s.json",
+                       model_uri="hf://Qwen/Qwen2.5-0.5B-Instruct",
+                       test_hash=hashlib.sha256(test + salt).hexdigest())
+    wrong = dataclasses.replace(good, id=3, test_hash="00" * 32)
+    other = dataclasses.replace(good, id=4, spec_uri="patchwork://specs/missing.json")
+
+    class Chain(FakeContract):
+        def __init__(self):
+            super().__init__(good, [], now=0)
+            self.bounties = {1: make_bounty(world["owner_pk"]), 2: good, 3: wrong, 4: other}
+
+        def bounty_count(self):
+            return 4
+
+        def get_bounty(self, bounty_id):
+            return self.bounties[bounty_id]
+
+    ev.contract = Chain()
+    out = {o.bounty_id: o.action for o in ev.discover()}
+    # 1 is registered already (the world fixture), 2 opens and matches.
+    assert out == {2: "registered", 3: "commitment-mismatch", 4: "no-spec"}
+    reg = world["registry"].get(2)
+    assert reg.salt == salt.hex() and Path(reg.hidden_test).read_bytes() == test
+    local_spec = json.loads(Path(reg.spec).read_text())
+    assert local_spec["data"]["public_examples"] == str(storage / "examples" / "pub.jsonl")
+    assert ev.discover() == []  # skipped ones are not retried
+
+    # On reveal, the test set is published where the API serves it.
+    ev.contract.revealed = None
+    ev.contract.get_reveal = lambda bounty_id: None
+    ev.contract.reveal = lambda bounty_id, uri, s: "tx"
+    assert ev.reveal(2).action == "revealed"
+    assert (storage / "reveals" / f"{hashlib.sha256(test).hexdigest()}.jsonl").read_bytes() == test

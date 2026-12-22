@@ -21,8 +21,8 @@ from typing import Callable, Protocol
 from patchwork_seal import FixError, open_key, seal_key
 
 from .chain import Bounty, ContractError, Submission
-from .registry import Registration, Registry
-from .storage import fetch_blob
+from .registry import CommitmentMismatch, Registration, Registry
+from .storage import fetch_blob, resolve_local
 
 log = logging.getLogger("patchwork.evaluator")
 
@@ -42,6 +42,8 @@ class Contract(Protocol):
     def settle(self, bounty_id: int, owner_key: bytes | None) -> str: ...
     def get_reveal(self, bounty_id: int) -> dict | None: ...
     def reveal(self, bounty_id: int, test_uri: str, salt: bytes) -> str: ...
+
+    def bounty_count(self) -> int: ...
 
 
 @dataclasses.dataclass
@@ -85,6 +87,8 @@ class Evaluator:
         self.reports_dir = work_dir / "reports"
         self.score_fix = score_fix
         self.root = root
+        #: Bounties discovery looked at and will not register.
+        self._skipped: set[int] = set()
 
     # -- scoring -----------------------------------------------------------
 
@@ -210,14 +214,114 @@ class Evaluator:
             return Outcome(bounty_id, "already-revealed", {})
         if not reg.test_uri:
             return Outcome(bounty_id, "no-test-uri", {})
+        if reg.test_uri.startswith("patchwork://reveals/"):
+            # Publish the test set where the API serves it, so anyone can
+            # check sha256(test set || salt) against the on-chain hash.
+            target = resolve_local(reg.test_uri, self.storage_dir)
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((self.root / reg.hidden_test).read_bytes())
         tx = self.contract.reveal(bounty_id, reg.test_uri, bytes.fromhex(reg.salt))
         return Outcome(bounty_id, "revealed", {"test_uri": reg.test_uri, "tx": tx})
+
+    # -- discovery ---------------------------------------------------------
+
+    def discover(self) -> list[Outcome]:
+        """Registers new bounties whose owner sealed the hidden test set to
+        this evaluator (bounties created in the web app).
+
+        The spec's `hidden_test.sealed` points to an upload sealed to the
+        evaluator's X25519 key: 32 bytes of salt, then the test set. The
+        test set is checked against the on-chain commitment before the
+        bounty is registered. Bounties without one (registered by hand with
+        `register`) or that fail a check are skipped and not retried.
+        """
+        outcomes: list[Outcome] = []
+        count = self.contract.bounty_count()
+        for bounty_id in range(1, count + 1):
+            if bounty_id in self._skipped or self.registry.get(bounty_id) is not None:
+                continue
+            try:
+                outcome = self._discover_one(bounty_id)
+            except (ContractError, RuntimeError, OSError) as e:
+                # Network trouble: try again next tick.
+                log.warning("bounty %s: could not check for a sealed test set: %s", bounty_id, e)
+                continue
+            if outcome.action != "registered":
+                self._skipped.add(bounty_id)
+            outcomes.append(outcome)
+        return outcomes
+
+    def _discover_one(self, bounty_id: int) -> Outcome:
+        from nacl.exceptions import CryptoError
+        from nacl.public import PrivateKey, SealedBox
+        from patchwork_eval.tasks import get_task
+
+        bounty = self.contract.get_bounty(bounty_id)
+        if bounty.status != "Open":
+            return Outcome(bounty_id, "not-open", {"status": bounty.status})
+        try:
+            spec = json.loads(fetch_blob(bounty.spec_uri, self.storage_dir))
+        except (FixError, ValueError) as e:
+            return Outcome(bounty_id, "no-spec", {"error": str(e)})
+        sealed_uri = (spec.get("hidden_test") or {}).get("sealed")
+        if not sealed_uri:
+            return Outcome(bounty_id, "not-sealed-to-us", {})
+        try:
+            get_task(spec["task"])
+        except (KeyError, ValueError) as e:
+            return Outcome(bounty_id, "unsupported-task", {"error": str(e)})
+        if spec.get("model", {}).get("base") != bounty.model_uri.removeprefix("hf://"):
+            return Outcome(bounty_id, "model-mismatch", {"spec": spec.get("model"), "chain": bounty.model_uri})
+        try:
+            payload = SealedBox(PrivateKey(self.secret)).decrypt(fetch_blob(sealed_uri, self.storage_dir))
+        except (CryptoError, FixError) as e:
+            return Outcome(bounty_id, "cannot-open-test-set", {"error": str(e)})
+        if len(payload) <= 32:
+            return Outcome(bounty_id, "cannot-open-test-set", {"error": "sealed test set is empty"})
+        salt, test = payload[:32], payload[32:]
+
+        # Keep local copies the scorer reads: the test set, and the spec with
+        # its stored data files resolved to local paths.
+        work = self.reports_dir.parent
+        tests_dir, specs_dir = work / "tests", work / "specs"
+        tests_dir.mkdir(parents=True, exist_ok=True)
+        specs_dir.mkdir(parents=True, exist_ok=True)
+        test_path = tests_dir / f"{bounty_id}.jsonl"
+        test_path.write_bytes(test)
+        local_spec = dict(spec)
+        local_spec["data"] = {
+            k: (str(resolve_local(v, self.storage_dir)) if isinstance(v, str) and v.startswith("patchwork://") else v)
+            for k, v in (spec.get("data") or {}).items()
+        }
+        spec_path = specs_dir / f"{bounty_id}.json"
+        spec_path.write_text(json.dumps(local_spec, indent=2) + "\n", encoding="utf-8")
+
+        import hashlib
+
+        reg = Registration(
+            bounty_id=bounty_id,
+            spec=str(spec_path.resolve()),
+            hidden_test=str(test_path.resolve()),
+            salt=salt.hex(),
+            test_uri=f"patchwork://reveals/{hashlib.sha256(test).hexdigest()}.jsonl",
+        )
+        try:
+            self.registry.add(reg, bounty.test_hash)
+        except CommitmentMismatch as e:
+            test_path.unlink(missing_ok=True)
+            return Outcome(bounty_id, "commitment-mismatch", {"error": str(e)})
+        return Outcome(bounty_id, "registered", {"examples": test.count(b"\n"), "test_uri": reg.test_uri})
 
     # -- loop --------------------------------------------------------------
 
     def tick(self) -> list[Outcome]:
         """One pass over every registered bounty."""
         outcomes: list[Outcome] = []
+        try:
+            outcomes += self.discover()
+        except (ContractError, RuntimeError, OSError) as e:
+            log.warning("discovery failed: %s", e)
         for reg in self.registry.all():
             try:
                 bounty = self.contract.get_bounty(reg.bounty_id)

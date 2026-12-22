@@ -14,6 +14,14 @@ export function uploadMessage(kind: string, sha256: string, size: number, bounty
   return `patchwork:upload:${kind}:${sha256}:${size}:${bountyId ?? 0}`;
 }
 
+/**
+ * One signature for several files (an owner's bounty files, uploaded
+ * together): "patchwork:uploads:<kind>:<sha256>:<size>,<kind>:<sha256>:<size>,...".
+ */
+export function batchUploadMessage(files: { kind: string; sha256: string; size: number }[]): string {
+  return `patchwork:uploads:${files.map((f) => `${f.kind}:${f.sha256}:${f.size}`).join(",")}`;
+}
+
 export function liveMessage(agent: string, nonce: string): string {
   return `patchwork:live:${agent}:${nonce}`;
 }

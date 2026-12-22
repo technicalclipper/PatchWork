@@ -6,7 +6,7 @@ import { beforeEach, describe, test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import type { Hono } from "hono";
 import { createApp, parseAmount } from "../src/app.ts";
-import { signMessage, uploadMessage } from "../src/auth.ts";
+import { signMessage, batchUploadMessage, uploadMessage } from "../src/auth.ts";
 import { Db } from "../src/db.ts";
 import { Indexer } from "../src/indexer.ts";
 import { LiveHub } from "../src/live.ts";
@@ -194,6 +194,31 @@ describe("api routes", () => {
     assert.equal((await post(base)).status, 400);
   });
 
+  test("a batch of bounty files goes under one signature", async () => {
+    const files = [
+      { kind: "spec", sha256: "1".repeat(64), size: 10 },
+      { kind: "examples", sha256: "2".repeat(64), size: 20 },
+      { kind: "test_set", sha256: "3".repeat(64), size: 30 },
+    ];
+    const post = (body: unknown) =>
+      json(app, "/uploads/batch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const signature = signMessage(SIGNER, batchUploadMessage(files));
+    const ok = await post({ address: SIGNER.publicKey(), signature, files });
+    assert.equal(ok.status, 201);
+    assert.deepEqual(ok.body.files.map((f: any) => f.uri), [
+      `patchwork://specs/${"1".repeat(64)}.json`,
+      `patchwork://examples/${"2".repeat(64)}.jsonl`,
+      `patchwork://test-sets/${"3".repeat(64)}.sealed`,
+    ]);
+    assert.ok(ok.body.files.every((f: any) => f.uploadUrl));
+    // The signature covers the exact list: changing a file breaks it.
+    const changed = [...files.slice(0, 2), { ...files[2]!, size: 31 }];
+    assert.equal((await post({ address: SIGNER.publicKey(), signature, files: changed })).status, 401);
+    // Fixes are never part of a batch.
+    const fix = [{ kind: "fix", sha256: "4".repeat(64), size: 5 }];
+    assert.equal((await post({ address: SIGNER.publicKey(), signature: signMessage(SIGNER, batchUploadMessage(fix)), files: fix })).status, 400);
+  });
+
   test("only agents who entered may upload a fix", async () => {
     const fix = { kind: "fix", sha256: "b".repeat(64), size: 100 };
     assert.equal((await upload(app, fix)).status, 400, "bountyId required");
@@ -253,6 +278,16 @@ describe("api routes", () => {
     assert.equal(first.items[0].type, "entry_registered");
     const second = (await json(app, `/activity?limit=1&before=${first.next}`)).body;
     assert.equal(second.items[0].type, "bounty_created");
+  });
+
+  test("activity filters by bounty owner and event type", async () => {
+    const created = (await json(app, "/activity?types=bounty_created")).body.items;
+    assert.ok(created.length > 0 && created.every((e: any) => e.type === "bounty_created"));
+    const owner = created[0].account;
+    const mine = (await json(app, `/activity?owner=${owner}&types=bounty_created,settled,refunded`)).body.items;
+    assert.ok(mine.length > 0);
+    assert.ok(mine.every((e: any) => ["bounty_created", "settled", "refunded"].includes(e.type)));
+    assert.deepEqual((await json(app, `/activity?owner=${"G".padEnd(56, "A")}`)).body.items, []);
   });
 });
 

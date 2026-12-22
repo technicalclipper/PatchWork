@@ -31,12 +31,18 @@ export interface Settings {
   /** HMAC key for upload tokens. Random per process when not set. */
   uploadSecret: Buffer;
   pollMs: number;
+  /** Testnet faucet issuer (S... or a CLI identity such as pw-usdc-issuer). Empty: no faucet. */
+  faucetSecret: string;
+  /** CODE:ISSUER of the token the faucet sends. */
+  faucetAsset: string;
+  /** Whole tokens per claim. */
+  faucetAmount: string;
 }
 
 interface Deployment {
   rpcUrl?: string;
   networkPassphrase?: string;
-  contracts?: { bounty?: { id?: string } };
+  contracts?: { bounty?: { id?: string }; token?: { asset?: string } };
   accounts?: { evaluator?: string };
   evaluatorSealKey?: { x25519PublicKey?: string };
 }
@@ -80,5 +86,8 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     storageDir: repoPath(env.STORAGE_DIR ?? "./.data/storage"),
     uploadSecret: secret ? Buffer.from(secret, "utf8") : randomBytes(32),
     pollMs: Number(env.INDEXER_POLL_MS ?? 5000),
+    faucetSecret: env.FAUCET_SECRET ?? "",
+    faucetAsset: env.FAUCET_ASSET ?? deployment.contracts?.token?.asset ?? "",
+    faucetAmount: env.FAUCET_AMOUNT ?? "1000",
   };
 }

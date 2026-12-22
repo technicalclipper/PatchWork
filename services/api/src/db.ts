@@ -453,7 +453,7 @@ export class Db {
   }
 
   /** Newest first. `before` is an event id for paging. */
-  events(filter: { bountyId?: number; account?: string; before?: string; limit?: number }): EventRow[] {
+  events(filter: { bountyId?: number; account?: string; owner?: string; types?: string[]; before?: string; limit?: number }): EventRow[] {
     const where: string[] = [];
     const params: SQLInputValue[] = [];
     if (filter.bountyId !== undefined) {
@@ -463,6 +463,14 @@ export class Db {
     if (filter.account !== undefined) {
       where.push("account = ?");
       params.push(filter.account);
+    }
+    if (filter.owner !== undefined) {
+      where.push("bounty_id IN (SELECT id FROM bounties WHERE owner = ?)");
+      params.push(filter.owner);
+    }
+    if (filter.types?.length) {
+      where.push(`type IN (${filter.types.map(() => "?").join(", ")})`);
+      params.push(...filter.types);
     }
     if (filter.before !== undefined) {
       where.push("id < ?");

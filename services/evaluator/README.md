@@ -6,10 +6,12 @@ The neutral party that opens sealed fixes, scores them on the hidden test set an
 
 | Step | When | On-chain call |
 |---|---|---|
-| Register a bounty | The owner hands over the hidden test set and salt | none. It checks `sha256(test set ‖ salt)` against the bounty's `test_hash` and refuses a mismatch |
+| Register a bounty | The owner hands over the hidden test set and salt (`register`), or the bounty's spec points to a sealed test set (found by itself, see below) | none. It checks `sha256(test set ‖ salt)` against the bounty's `test_hash` and refuses a mismatch |
 | Score | Any time a fix is unscored, before or after the deadline | `post_score(bounty, submission, score, regression)` |
 | Settle | After the deadline, once every fix is scored | `settle(bounty, owner_key)`: the winner's fix key re-sealed to the owner's X25519 key; no key when nothing is eligible, which refunds the owner |
 | Reveal | After settlement | `reveal(evaluator, bounty, test_uri, salt)` so anyone can re-check the commitment and re-run scoring |
+
+Bounties created in the web app register themselves. The owner's browser seals `salt (32 bytes) ‖ test set` to the evaluator's X25519 key and uploads it as a private `test_set` file; the spec says where, as `"hidden_test": {"sealed": "patchwork://test-sets/<sha256>.sealed"}`. Each `run` tick looks at new open bounties: it opens the sealed file, checks the task and model against the chain and the test set against the commitment, then registers the bounty with a local copy of the spec and test set. At reveal it publishes the test set to `reveals/<sha256>.jsonl` in storage, which the API serves, so anyone can check it. A bounty that fails a check is logged and not retried.
 
 Scoring a fix:
 
