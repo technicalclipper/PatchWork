@@ -23,9 +23,12 @@ from typing import Any
 
 import yaml
 
-#: Methods this runner can execute. More arrive with later steps (DPO, config_patch).
-SUPPORTED_METHODS = ("lora_sft",)
-SUPPORTED_DELIVERABLES = ("lora_adapter",)
+#: Methods this runner can execute, and the kind of fix each makes.
+METHOD_DELIVERABLES = {"lora_sft": "lora_adapter", "dpo": "lora_adapter", "prompt_search": "config_patch"}
+SUPPORTED_METHODS = tuple(METHOD_DELIVERABLES)
+SUPPORTED_DELIVERABLES = ("lora_adapter", "config_patch")
+#: A bounty spec's deliverable that accepts either kind.
+ANY_DELIVERABLE = "any"
 
 
 class StrategyError(ValueError):
@@ -50,7 +53,7 @@ class Strategy:
 
     def matches_spec(self, spec: dict) -> bool:
         """True if this strategy handles the bounty's task and deliverable."""
-        if spec.get("deliverable", "lora_adapter") != self.deliverable:
+        if spec.get("deliverable", "lora_adapter") not in (self.deliverable, ANY_DELIVERABLE):
             return False
         task = str(spec.get("task", "")).lower()
         return "*" in self.matches or task in self.matches
@@ -92,6 +95,16 @@ def parse_strategy(data: Any, path: Path | None = None) -> Strategy:
         steps.append(Step(method, {k: v for k, v in raw.items() if k != "method"}))
     if len(steps) != 1:
         raise StrategyError(f"{where}this runner executes one training step per strategy for now")
+    made = METHOD_DELIVERABLES[steps[0].method]
+    if "deliverable" in data and made != deliverable:
+        raise StrategyError(f"{where}method {steps[0].method!r} makes a {made}, not a {deliverable}")
+    deliverable = made
+    try:
+        from .methods import get_method
+
+        get_method(steps[0].method).settings(steps[0].params)
+    except ValueError as e:
+        raise StrategyError(f"{where}{e}") from e
     budget = data.get("budget") or {}
     if not isinstance(budget, dict):
         raise StrategyError(f"{where}'budget' must be a mapping")

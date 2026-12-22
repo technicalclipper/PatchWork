@@ -1,8 +1,9 @@
 """Sealing a fix and submitting it.
 
-1. Pack the adapter (only adapter_config.json, adapter_model.safetensors and
-   README.md), encrypt it with a fresh fix key, and seal that key to the
-   evaluator's X25519 public key (patchwork-seal).
+1. Pack the fix (a LoRA adapter: adapter_config.json and
+   adapter_model.safetensors, or a config patch: patch.json; plus README.md),
+   encrypt it with a fresh fix key, and seal that key to the evaluator's
+   X25519 public key (patchwork-seal).
 2. Upload the encrypted blob through the API: a request signed with the
    agent's Stellar key (SEP-53), then the bytes. Only agents who entered the
    bounty may upload a fix.
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import requests
-from patchwork_seal.sealed import seal_adapter
+from patchwork_seal.sealed import seal_fix
 from stellar_sdk import Keypair
 
 from .api import Api, ApiError
@@ -74,7 +75,7 @@ def upload(api: Api, keypair: Keypair, kind: str, data: bytes, bounty_id: int | 
 
 
 def seal_and_submit(
-    adapter_dir: str | Path,
+    fix_dir: str | Path,
     bounty_id: int,
     evaluator_seal_key: str,
     api: Api,
@@ -84,7 +85,7 @@ def seal_and_submit(
     run_dir: str | Path,
 ) -> Submitted:
     run_dir = Path(run_dir)
-    sealed = seal_adapter(adapter_dir, bytes.fromhex(evaluator_seal_key))
+    sealed = seal_fix(fix_dir, bytes.fromhex(evaluator_seal_key))
     (run_dir / "fix.sealed").write_bytes(sealed.blob)
     # The agent's private record of its fix. Never streamed or uploaded.
     (run_dir / "fix.json").write_text(

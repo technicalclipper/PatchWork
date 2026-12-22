@@ -39,6 +39,9 @@ DEFAULTS: dict[str, Any] = {
     "seed": 0,
 }
 
+#: What this method produces.
+DELIVERABLE = "lora_adapter"
+
 #: Seconds per (billion parameters x training example x epoch). Measured on an
 #: RTX 3060 Laptop GPU: Qwen2.5-0.5B, 1,800 examples x 2 epochs trained in 45s.
 #: Used for cost estimates only.
@@ -62,6 +65,12 @@ def settings(params: dict[str, Any]) -> dict[str, Any]:
     if out["epochs"] < 1 or out["batch_size"] < 1 or out["rank"] < 1:
         raise ValueError("lora_sft: epochs, batch_size and rank must be at least 1")
     return out
+
+
+def vram_gb(params_b: float) -> float:
+    from ..hardware import lora_vram_gb
+
+    return lora_vram_gb(params_b)
 
 
 def estimate_seconds(params_b: float, n_examples: int, params: dict[str, Any]) -> float:
@@ -88,11 +97,14 @@ def end_token_id(tokenizer) -> int:
     return tokenizer.eos_token_id
 
 
-def encode(tokenizer, task, ex: dict) -> tuple[list[int], int]:
-    """Token ids of prompt + answer + end-of-turn, and how many are the answer."""
+def encode(tokenizer, task, ex: dict, choice: int | None = None) -> tuple[list[int], int]:
+    """Token ids of prompt + answer + end-of-turn, and how many are the answer.
+
+    The answer is the correct one unless `choice` names another.
+    """
     text = tokenizer.apply_chat_template(task.prompt(ex), tokenize=False, add_generation_prompt=True)
     prompt_ids = tokenizer(text, add_special_tokens=False).input_ids
-    answer = task.choices[task.gold(ex)]
+    answer = task.choices[task.gold(ex) if choice is None else choice]
     answer_ids = tokenizer(answer, add_special_tokens=False).input_ids + [end_token_id(tokenizer)]
     return prompt_ids + answer_ids, len(answer_ids)
 
@@ -127,7 +139,8 @@ def answer_loss(model, batch: dict) -> torch.Tensor:
 
 @dataclass
 class TrainResult:
-    adapter_dir: Path
+    #: The fix: an adapter directory, or a directory holding patch.json.
+    fix_dir: Path
     heldout: list[dict]
     train_examples: int
     steps: int
@@ -135,29 +148,10 @@ class TrainResult:
     seconds: float
 
 
-def train(
-    model_id: str,
-    task,
-    rows: list[dict],
-    out_dir: str | Path,
-    params: dict[str, Any],
-    events: Events,
-    device: str | None = None,
-) -> TrainResult:
+def load_lora(model_id: str, s: dict[str, Any], device: str, events: Events):
+    """The base model with fresh LoRA layers. Returns (model, tokenizer, pad id, trainable parameters)."""
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    s = settings(params)
-    out_dir = Path(out_dir)
-    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    started = time.time()
-    torch.manual_seed(s["seed"])
-
-    train_rows, heldout = split(rows, s["holdout"], s["seed"])
-    if s["max_examples"] is not None:
-        train_rows = train_rows[: s["max_examples"]]
-    if not train_rows:
-        raise ValueError("no training examples")
 
     events.act(f"Loading {model_id} on {device}")
     tokenizer = AutoTokenizer.from_pretrained(model_id)
@@ -174,16 +168,12 @@ def train(
     )
     model = get_peft_model(model, lora).to(device)
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    return model, tokenizer, pad_id, trainable
 
-    encoded = [encode(tokenizer, task, ex) for ex in train_rows]
-    batches_per_epoch = math.ceil(len(encoded) / s["batch_size"])
-    total_steps = batches_per_epoch * s["epochs"]
+
+def optimizer_for(model, s: dict[str, Any], total_steps: int):
+    """AdamW on the LoRA weights, with linear warmup and decay."""
     warmup = max(1, int(total_steps * s["warmup"]))
-    events.act(
-        f"LoRA r={s['rank']} on {', '.join(s['target_modules'])}: {trainable:,} trainable parameters. "
-        f"{len(encoded)} examples x {s['epochs']} epochs = {total_steps} steps, {len(heldout)} held out for the self-check"
-    )
-
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad], lr=s["learning_rate"], weight_decay=s["weight_decay"]
     )
@@ -191,6 +181,53 @@ def train(
         optimizer,
         lambda step: (step + 1) / warmup if step < warmup else max(0.0, (total_steps - step) / max(1, total_steps - warmup)),
     )
+    return optimizer, schedule
+
+
+def save_adapter(model, out_dir: Path, device: str, events: Events, started: float) -> float:
+    """Saves the adapter, frees the GPU and reports. Returns seconds since `started`."""
+    model.eval()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(out_dir, safe_serialization=True)
+    if device.startswith("cuda"):
+        torch.cuda.empty_cache()
+    seconds = time.time() - started
+    events.act(f"Adapter saved ({sum(f.stat().st_size for f in out_dir.iterdir()) / 1e6:.1f} MB) after {seconds:.0f}s")
+    return seconds
+
+
+def train(
+    model_id: str,
+    task,
+    rows: list[dict],
+    out_dir: str | Path,
+    params: dict[str, Any],
+    events: Events,
+    device: str | None = None,
+) -> TrainResult:
+    s = settings(params)
+    out_dir = Path(out_dir)
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    started = time.time()
+    torch.manual_seed(s["seed"])
+
+    train_rows, heldout = split(rows, s["holdout"], s["seed"])
+    if s["max_examples"] is not None:
+        train_rows = train_rows[: s["max_examples"]]
+    if not train_rows:
+        raise ValueError("no training examples")
+
+    model, tokenizer, pad_id, trainable = load_lora(model_id, s, device, events)
+
+    encoded = [encode(tokenizer, task, ex) for ex in train_rows]
+    batches_per_epoch = math.ceil(len(encoded) / s["batch_size"])
+    total_steps = batches_per_epoch * s["epochs"]
+    events.act(
+        f"LoRA r={s['rank']} on {', '.join(s['target_modules'])}: {trainable:,} trainable parameters. "
+        f"{len(encoded)} examples x {s['epochs']} epochs = {total_steps} steps, {len(heldout)} held out for the self-check"
+    )
+
+    optimizer, schedule = optimizer_for(model, s, total_steps)
     use_bf16 = device.startswith("cuda") and torch.cuda.is_bf16_supported()
     rng = random.Random(s["seed"])
     throttle = Throttle(2.0)
@@ -230,12 +267,6 @@ def train(
                     steps=total_steps,
                 )
 
-    model.eval()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    model.save_pretrained(out_dir, safe_serialization=True)
+    seconds = save_adapter(model, out_dir, device, events, started)
     del model, optimizer
-    if device.startswith("cuda"):
-        torch.cuda.empty_cache()
-    seconds = time.time() - started
-    events.act(f"Adapter saved ({sum(f.stat().st_size for f in out_dir.iterdir()) / 1e6:.1f} MB) after {seconds:.0f}s")
     return TrainResult(out_dir, heldout, len(encoded), step, loss_value, seconds)

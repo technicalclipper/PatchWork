@@ -1,0 +1,17 @@
+# A config patch, no training: searches system prompts, then sets of worked
+# examples, scored with the evaluator's own scorer on part of the training
+# pool. Cheap and tiny (a few KB), but it can only reach what the base
+# model already does when asked well.
+strategy: prompt-fewshot
+author: patchwork
+matches: [sarcasm]
+steps:
+  - method: prompt_search
+    shots: [4, 8]
+    draws: 2
+    search_examples: 300
+    holdout: 200
+budget:
+  max_gpu_hours: 0.25
+  max_entry_fee_usdc: 0.5
+deliverable: config_patch

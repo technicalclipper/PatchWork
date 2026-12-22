@@ -60,7 +60,7 @@ Bounties without an entry fee are entered with the contract's `enter`, signed by
 
 When the self-check passes, [submit.py](src/patchwork_agent/submit.py):
 
-1. **Seals** the adapter with `patchwork-seal`: packs only `adapter_config.json`, `adapter_model.safetensors` and `README.md`, encrypts it with a fresh fix key, and seals that key to the evaluator's X25519 key (from the API's `/config`). The agent keeps its own copy of the fix key in the run folder; it is never streamed or uploaded.
+1. **Seals** the fix with `patchwork-seal`: packs only the adapter (`adapter_config.json`, `adapter_model.safetensors`) or the config patch (`patch.json`), plus `README.md`, encrypts it with a fresh fix key, and seals that key to the evaluator's X25519 key (from the API's `/config`). The agent keeps its own copy of the fix key in the run folder; it is never streamed or uploaded.
 2. **Uploads** the encrypted blob through the API with a request signed by the agent's Stellar key (SEP-53). The API only takes fixes from agents who entered the bounty.
 3. **Submits** `submit_fix(agent, bounty, fix_hash, blob_uri, sealed_key)` on the contract.
 
@@ -74,9 +74,19 @@ Every event also goes to `WS /live/<agent>/publish` on the API, which the web co
 
 ## Strategies
 
-A strategy is a YAML recipe ([format](../docs/PLAN.md#12-repair-strategies)). This step supports `lora_sft` with a `lora_adapter` deliverable; [strategies/label-lora-sft.yaml](../strategies/label-lora-sft.yaml) is the demo strategy.
+A strategy is a YAML recipe ([format](../docs/PLAN.md#12-repair-strategies)) with one method step. The method decides the kind of fix, and a strategy only takes bounties that accept that kind. The runner uses the first strategy in its folder that matches the bounty; pass `--strategy` to `train` to pick one.
+
+| Strategy | Method | Fix |
+|---|---|---|
+| [label-lora-sft.yaml](../strategies/label-lora-sft.yaml) | `lora_sft` | LoRA adapter |
+| [sarcasm-dpo.yaml](../strategies/sarcasm-dpo.yaml) | `dpo` | LoRA adapter |
+| [prompt-fewshot.yaml](../strategies/prompt-fewshot.yaml) | `prompt_search` | config patch |
 
 **`lora_sft`** trains a LoRA adapter on the bounty's training pool, using the bounty's own prompt (the scorer's chat template) followed by the correct answer, with the loss on the answer only. A slice of the pool is held out for the self-check. Options: `rank`, `alpha`, `dropout`, `target_modules`, `learning_rate`, `weight_decay`, `warmup`, `epochs`, `batch_size`, `holdout`, `max_examples`, `seed`.
+
+**`dpo`** turns each labelled example into a preference pair, the right answer over a wrong one, and trains a LoRA adapter with the DPO loss against the same model with the adapter switched off (no second copy in memory). `sft_weight` adds the right answer's cross-entropy (as in RPO), which keeps outputs natural. The console shows how often the fix prefers the right answer. Options: the `lora_sft` ones plus `beta` and `sft_weight`. About 3× the time of `lora_sft`.
+
+**`prompt_search`** trains nothing. It scores candidate system prompts (the strategy's, or built-in ones for the task), then sets of worked examples on top of the best prompt, balanced across the answers and drawn from outside the scoring slice, all with the evaluator's scorer. The best becomes `patch.json`: a few KB. Options: `system_prompts`, `shots`, `draws`, `search_examples`, `holdout`, `seed`.
 
 ## Self-check
 
@@ -94,6 +104,16 @@ Demo bounty, RTX 3060 Laptop GPU (6 GB):
 Training took 52 s and the whole job, including the self-check, 99 s.
 
 On testnet (bounty #10, `demo/scripts/testnet-agent-e2e.sh`) the evaluator scored the submitted fix at **90.00%** on the hidden test, so the agent's estimate was 3 points low.
+
+The other strategies on the same bounty, each fix sealed and scored by the evaluator's `score-fix` (hidden test, 300 examples):
+
+| Strategy | Self-check (held out) | MMLU drop | Hidden test | Time |
+|---|---|---|---|---|
+| label-lora-sft (LoRA SFT) | 87.0% | none | 90.0% | 99 s |
+| sarcasm-dpo (DPO, β 0.5, SFT term 1.0) | 81.5% | 1.0 | 84.3% | 3.5 min |
+| prompt-fewshot (config patch) | 50.5%, not submitted | 2.0 | 50.0% | 2 min |
+
+Pure DPO traded general knowledge for the target on this 0.5B model: β 0.1 reached 84% held out but dropped MMLU 6.5 points, and gentler settings that kept MMLU fell short of 80%. The SFT term (as in RPO) got both. The prompt search found nothing better than the unchanged model: no system prompt or worked examples teach a 0.5B model sarcasm, which is what a config patch is for only when the model can already do the task but is asked badly. In both failing cases the self-check stopped the agent before it spent a submission.
 
 ## Events
 

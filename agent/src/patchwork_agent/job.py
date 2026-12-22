@@ -7,6 +7,7 @@ Works the same from the loop (files downloaded from the API) and offline
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from patchwork_eval.data import read_jsonl
 from patchwork_eval.tasks import get_task
 
 from .events import Events
-from .methods import lora_sft
+from .methods import get_method
 from .selfcheck import SelfCheck, self_check
 from .strategy import Strategy
 
@@ -31,7 +32,8 @@ class JobFiles:
 
 @dataclass
 class JobResult:
-    adapter_dir: Path
+    #: The fix: an adapter directory or a config patch directory.
+    fix_dir: Path
     check: SelfCheck
     seconds: float
     report: Path
@@ -55,12 +57,13 @@ def run_job(
     limit = int(max_regression_bps if max_regression_bps is not None else spec["max_regression_bps"])
 
     step = strategy.steps[0]
+    method = get_method(step.method)
     events.think(
         f"Strategy {strategy.name}: {step.method} on {model_id}. Target {target / 100:.2f}%, "
         f"regression limit {limit / 100:.2f}%"
     )
     rows = read_jsonl(files.train_pool)
-    trained = lora_sft.train(model_id, task, rows, work_dir / "adapter", step.params, events, device=device)
+    trained = method.train(model_id, task, rows, work_dir / "fix", step.params, events, device=device)
 
     sets = {"heldout": trained.heldout}
     if files.public_examples:
@@ -68,7 +71,7 @@ def run_job(
     regression = read_jsonl(files.regression) if files.regression else None
     check = self_check(
         model_id,
-        trained.adapter_dir,
+        trained.fix_dir,
         task,
         sets,
         regression,
@@ -86,12 +89,13 @@ def run_job(
             {
                 "strategy": strategy.name,
                 "method": step.method,
-                "params": lora_sft.settings(step.params),
+                "deliverable": method.DELIVERABLE,
+                "params": method.settings(step.params),
                 "model": model_id,
                 "task": task.name,
                 "train_examples": trained.train_examples,
                 "steps": trained.steps,
-                "final_loss": trained.final_loss,
+                "final_loss": None if math.isnan(trained.final_loss) else trained.final_loss,
                 "train_seconds": round(trained.seconds, 1),
                 "seconds": round(seconds, 1),
                 "self_check": check.to_dict(),
@@ -111,4 +115,4 @@ def run_job(
             f"Self-check failed: estimate {check.estimate_bps / 100:.2f}% vs target {target / 100:.2f}%, "
             f"regression drop {check.regression_drop_bps / 100:.2f}% (limit {limit / 100:.2f}%). Not submitting"
         )
-    return JobResult(trained.adapter_dir, check, seconds, report)
+    return JobResult(trained.fix_dir, check, seconds, report)

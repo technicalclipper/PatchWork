@@ -136,11 +136,15 @@ def format_event(event: dict) -> str:
     if event.get("msg"):
         text = event["msg"]
     elif event["type"] == "train":
-        bits = [f"epoch {event.get('epoch')}/{event.get('of')}"]
+        bits = [f"epoch {event['epoch']}/{event.get('of')}"] if "epoch" in event else []
         if "progress" in event:
             bits.append(f"{event['progress'] * 100:.0f}%")
         if "loss" in event:
             bits.append(f"loss {event['loss']:.3f}")
+        if "pref" in event:
+            bits.append(f"prefers right {event['pref'] * 100:.0f}%")
+        if "candidate" in event:
+            bits.append(f"{event['candidate']}: {event.get('score', 0) / 100:.1f}% (best {event.get('best', 0) / 100:.1f}%)")
         if "eta_s" in event:
             bits.append(f"eta {int(event['eta_s'])}s")
         text = "  ".join(bits)

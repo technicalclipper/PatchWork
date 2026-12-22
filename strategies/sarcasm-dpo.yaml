@@ -1,0 +1,23 @@
+# Teaches a model which answer to prefer with DPO on a LoRA adapter.
+# Each labelled example becomes a pair: the right answer is preferred over
+# the wrong one, measured against the unchanged model. Suits tone and
+# sarcasm fixes, where the model "knows" both answers but leans the wrong way.
+strategy: sarcasm-dpo
+author: patchwork
+matches: [sarcasm]
+steps:
+  - method: dpo
+    rank: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj]
+    learning_rate: 5.0e-5
+    beta: 0.5
+    sft_weight: 1.0
+    epochs: 2
+    batch_size: 8
+    holdout: 200
+budget:
+  max_gpu_hours: 1
+  max_entry_fee_usdc: 1.0
+deliverable: lora_adapter

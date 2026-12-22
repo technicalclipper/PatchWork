@@ -173,10 +173,10 @@ class Agent:
 
     def _unsubmitted(self, record: dict) -> bool:
         """A ready fix that was never submitted (the agent stopped in between)."""
-        return self.submit is not None and record.get("status") == "ready" and bool(record.get("adapter"))
+        return self.submit is not None and record.get("status") == "ready" and bool(record.get("fix") or record.get("adapter"))
 
-    def _submit(self, bounty_id: int, run: str, adapter: Path, ev: Events) -> dict:
-        sub = self.submit(bounty_id, adapter, self.work_dir / "runs" / run, ev)
+    def _submit(self, bounty_id: int, run: str, fix_dir: Path, ev: Events) -> dict:
+        sub = self.submit(bounty_id, fix_dir, self.work_dir / "runs" / run, ev)
         return self.state.update(
             bounty_id,
             status="submitted",
@@ -187,7 +187,7 @@ class Agent:
     def _take(self, bounty_id: int, run: str, record: dict, ev: Events) -> dict:
         if self._unsubmitted(record):
             ev.think(f"Fix for bounty #{bounty_id} was ready but not submitted; submitting it now", bounty=bounty_id)
-            return self._submit(bounty_id, run, Path(record["adapter"]), ev)
+            return self._submit(bounty_id, run, Path(record.get("fix") or record["adapter"]), ev)
         a = self.assess(bounty_id, ev)
         bounty, spec, files, strategy, model_id, decision = a.bounty, a.spec, a.files, a.strategy, a.model_id, a.decision
         entered = self._entered(record) or any(e.get("agent") == self.address for e in bounty.get("entries", []))
@@ -234,10 +234,10 @@ class Agent:
             f" vs target {int(bounty['targetScore']) / 100:.2f}%",
             bounty=bounty_id,
         )
-        self.state.update(bounty_id, status="ready", run=run, check=check, adapter=str(result.adapter_dir))
+        self.state.update(bounty_id, status="ready", run=run, check=check, fix=str(result.fix_dir))
         if self.submit is None:
             return self.state.get(bounty_id)
-        return self._submit(bounty_id, run, result.adapter_dir, ev)
+        return self._submit(bounty_id, run, result.fix_dir, ev)
 
     # -- after submitting ------------------------------------------------------
 

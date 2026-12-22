@@ -79,7 +79,7 @@ def base_regression(model, tokenizer, model_id: str, rows: list[dict], cache: Pa
 
 def self_check(
     model_id: str,
-    adapter_dir: str | Path,
+    fix_dir: str | Path,
     task,
     sets: dict[str, list[dict]],
     regression: list[dict] | None,
@@ -100,8 +100,18 @@ def self_check(
     if regression:
         result.base_regression_bps = base_regression(model, tokenizer, model_id, regression, cache)
 
-    patched = PeftModel.from_pretrained(model, str(adapter_dir))
-    patched.eval()
+    fix_dir = Path(fix_dir)
+    regression_task = MMLU
+    if (fix_dir / "patch.json").exists():
+        # A config patch: the base model with patched prompts, as the evaluator scores it.
+        from patchwork_eval.patch import parse_patch
+
+        patch = parse_patch((fix_dir / "patch.json").read_bytes(), task)
+        patched = model
+        task, regression_task = patch.apply(task), patch.apply(MMLU, with_examples=False)
+    else:
+        patched = PeftModel.from_pretrained(model, str(fix_dir))
+        patched.eval()
     for name, rows in sets.items():
         if not rows:
             continue
@@ -109,7 +119,7 @@ def self_check(
         result.scores[name] = score
         events.emit("eval", set=name, score=score, target=target_bps, total=len(rows))
     if regression:
-        result.regression_bps = evaluate(patched, tokenizer, MMLU, regression).score_bps
+        result.regression_bps = evaluate(patched, tokenizer, regression_task, regression).score_bps
         events.emit(
             "eval",
             set="regression",

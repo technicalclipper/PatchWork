@@ -112,10 +112,10 @@ def build_agent(
             return False
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
-    def submit_fix(bounty_id: int, adapter: Path, run_dir: Path, ev: Events):
+    def submit_fix(bounty_id: int, fix_dir: Path, run_dir: Path, ev: Events):
         if not config.get("evaluatorSealKey"):
             raise RuntimeError("the API publishes no evaluator seal key to seal fixes to")
-        return seal_and_submit(adapter, bounty_id, config["evaluatorSealKey"], api, chain, keypair, ev, run_dir)
+        return seal_and_submit(fix_dir, bounty_id, config["evaluatorSealKey"], api, chain, keypair, ev, run_dir)
 
     sinks = [JsonlSink(work / "events.jsonl")]
     if console:
@@ -232,7 +232,7 @@ def cmd_train(args, settings: Settings) -> int:
         target_bps=args.target,
         device=args.device or settings.device,
     )
-    print(json.dumps({"run": run, "adapter": str(result.adapter_dir), "report": str(result.report), **result.check.to_dict()}, indent=2))
+    print(json.dumps({"run": run, "fix": str(result.fix_dir), "report": str(result.report), **result.check.to_dict()}, indent=2))
     return 0 if result.check.passes else 1
 
 

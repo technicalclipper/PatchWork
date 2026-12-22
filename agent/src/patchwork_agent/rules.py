@@ -21,8 +21,8 @@ from typing import Any
 
 import yaml
 
-from .hardware import Gpu, lora_vram_gb
-from .methods import lora_sft
+from .hardware import Gpu
+from .methods import get_method
 from .strategy import Strategy
 
 TOKEN_UNITS = 10**7  # 7 decimals, like USDC on Stellar
@@ -130,12 +130,13 @@ def decide(
         return no(f"the {params_b:.1f}B model is larger than my limit of {rules.max_model_b:g}B")
     if gpu is None:
         return no("no CUDA GPU on this machine")
-    need = lora_vram_gb(params_b)
-    if need > gpu.vram_gb:
-        return no(f"training the {params_b:.1f}B model needs about {need:.0f} GB, {gpu.label} has less")
-
     step = strategy.steps[0]
-    seconds = lora_sft.estimate_seconds(params_b, train_examples, step.params)
+    method = get_method(step.method)
+    need = method.vram_gb(params_b)
+    if need > gpu.vram_gb:
+        return no(f"{step.method} on the {params_b:.1f}B model needs about {need:.0f} GB, {gpu.label} has less")
+
+    seconds = method.estimate_seconds(params_b, train_examples, step.params)
     hours = seconds / 3600
     if strategy.max_gpu_hours is not None and hours > strategy.max_gpu_hours:
         return no(f"estimated {hours:.2f} GPU-h is over the strategy's budget of {strategy.max_gpu_hours:g}")
