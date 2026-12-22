@@ -1,0 +1,14 @@
+# The one-command demo's strategy: submits the adapter in
+# demo/adapters/sarcasm-lora (trained earlier with label-lora-sft) instead of
+# training, so the demo runs on a CPU. The self-check still runs, on the same
+# 200 held-out rows label-lora-sft kept back.
+strategy: pretrained-sarcasm-lora
+author: patchwork
+matches: [sarcasm]
+steps:
+  - method: pretrained
+    path: demo/adapters/sarcasm-lora
+    holdout: 200
+budget:
+  max_gpu_hours: 0.25
+  max_entry_fee_usdc: 1.0

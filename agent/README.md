@@ -81,10 +81,13 @@ A strategy is a YAML recipe ([format](../docs/PLAN.md#12-repair-strategies)) wit
 | [label-lora-sft.yaml](../strategies/label-lora-sft.yaml) | `lora_sft` | LoRA adapter |
 | [sarcasm-dpo.yaml](../strategies/sarcasm-dpo.yaml) | `dpo` | LoRA adapter |
 | [prompt-fewshot.yaml](../strategies/prompt-fewshot.yaml) | `prompt_search` | config patch |
+| [demo/strategies/pretrained.yaml](../demo/strategies/pretrained.yaml) | `pretrained` | LoRA adapter (one trained earlier) |
 
 **`lora_sft`** trains a LoRA adapter on the bounty's training pool, using the bounty's own prompt (the scorer's chat template) followed by the correct answer, with the loss on the answer only. A slice of the pool is held out for the self-check. Options: `rank`, `alpha`, `dropout`, `target_modules`, `learning_rate`, `weight_decay`, `warmup`, `epochs`, `batch_size`, `holdout`, `max_examples`, `seed`.
 
 **`dpo`** turns each labelled example into a preference pair, the right answer over a wrong one, and trains a LoRA adapter with the DPO loss against the same model with the adapter switched off (no second copy in memory). `sft_weight` adds the right answer's cross-entropy (as in RPO), which keeps outputs natural. The console shows how often the fix prefers the right answer. Options: the `lora_sft` ones plus `beta` and `sft_weight`. About 3× the time of `lora_sft`.
+
+**`pretrained`** submits an adapter trained earlier (`path`) instead of training, after checking it is for the bounty's model. Its held-out rows are the ones `lora_sft` holds out with the same `holdout` and `seed`, so the self-check stays honest for an adapter `lora_sft` made. It needs no GPU, which is what the one-command demo (`npm run demo`) uses it for; it lives in `demo/strategies/` so a normal agent never picks it.
 
 **`prompt_search`** trains nothing. It scores candidate system prompts (the strategy's, or built-in ones for the task), then sets of worked examples on top of the best prompt, balanced across the answers and drawn from outside the scoring slice, all with the evaluator's scorer. The best becomes `patch.json`: a few KB. Options: `system_prompts`, `shots`, `draws`, `search_examples`, `holdout`, `seed`.
 

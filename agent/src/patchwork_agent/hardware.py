@@ -22,9 +22,13 @@ def detect_gpu() -> Gpu | None:
         import torch
     except ImportError:
         return None
-    if not torch.cuda.is_available():
+    # is_available() can say yes with every device hidden (CUDA_VISIBLE_DEVICES="").
+    try:
+        if not torch.cuda.is_available() or torch.cuda.device_count() == 0:
+            return None
+        props = torch.cuda.get_device_properties(0)
+    except (AssertionError, RuntimeError):
         return None
-    props = torch.cuda.get_device_properties(0)
     return Gpu(props.name, props.total_memory / 1024**3)
 
 

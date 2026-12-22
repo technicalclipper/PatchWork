@@ -2,6 +2,36 @@
 
 How to set up, run and work on Patchwork. For judges, contributors and coding agents.
 
+## Quick start: the one-command demo
+
+```bash
+git clone https://github.com/technicalclipper/PatchWork.git
+cd PatchWork
+npm run demo
+```
+
+Needs the Stellar CLI, Node 24+, uv, bash (Git Bash on Windows) and internet access; no GPU, no keys, no `.env`. The first run installs the Python and Node packages and downloads Qwen2.5-0.5B-Instruct (about 1 GB, kept in `.data/hf`).
+
+What it does ([demo/run.sh](demo/run.sh)):
+
+1. Creates five testnet accounts with friendbot (`pwdemo-issuer`, `-owner`, `-agent`, `-evaluator`, `-treasury` in the Stellar CLI key store), issues a test dollar token, and deploys its own copy of the bounty contract from [deployments/patchwork_bounty.wasm](deployments/patchwork_bounty.wasm). Once; later runs reuse them (`.data/demo/state.env`).
+2. Starts the API on http://localhost:8797 against that contract.
+3. The owner commits to the hidden test set and locks 100 PWUSD in a bounty with a 20-minute deadline.
+4. The evaluator registers it and runs its loop. The agent pays the entry fee over x402, self-checks the pre-trained adapter in [demo/adapters/sarcasm-lora](demo/adapters/sarcasm-lora), seals it to the evaluator, uploads it and submits it, then follows it until it is paid.
+5. The evaluator scores, settles and reveals; `patchwork-evaluator audit` re-checks the bounty from public data and re-scores the winning fix with the owner's key.
+
+About 30 minutes on a laptop CPU (33 in our CPU-only run), most of it model scoring and the wait for the deadline; much less with a GPU. It ends with `DEMO PASSED`, explorer links and the logs folder, and keeps the API running so you can open the bounty in the web app (`API_URL=http://localhost:8797 NEXT_PUBLIC_API_URL=http://localhost:8797 npm run web`).
+
+| Variable | Default | |
+|---|---|---|
+| `DEMO_MINUTES` | 20 | Time until the bounty deadline (the agent must self-check and submit before it; with a GPU, 8 is enough) |
+| `DEMO_API_PORT` | 8797 | Port for the demo's API |
+| `DEMO_FRESH` | | `1`: new contract and token (keeps the accounts) |
+| `DEMO_PREFIX` | pwdemo | Names of the CLI identities |
+| `DEMO_EXIT` | | `1`: exit after the audit instead of keeping the API up |
+
+The demo submits a fix trained earlier instead of training one, so it fits on a CPU. To see real training, set up the GPU flow below and run `bash demo/scripts/testnet-agent-e2e.sh`, or train offline with `uv run patchwork-agent train --spec demo/bounty/spec.json`.
+
 ## Prerequisites
 
 | Tool | Version used |
@@ -73,14 +103,13 @@ bash demo/scripts/testnet-smoke.sh
 
 ## How to run
 
-> To be filled in as each part lands. The final version will have one command that starts the full demo.
-
 | Part | Command |
 |---|---|
+| **Whole demo, one command** | `npm run demo` (see Quick start) |
 | Contract tests | `cargo test -p patchwork-bounty` |
 | Contract build | `stellar contract build` (outputs `target/wasm32v1-none/release/patchwork_bounty.wasm`) |
 | Testnet smoke test | `bash demo/scripts/testnet-smoke.sh` |
-| Python setup | `uv sync --all-packages` (PyTorch for CUDA 12.4; set `HF_HOME=.data/hf` to keep model downloads in the project) |
+| Python setup | `uv sync --all-packages` (PyTorch for CUDA 12.4 on Windows and Linux, which also runs on a CPU; PyPI PyTorch on macOS. Set `HF_HOME=.data/hf` to keep model downloads in the project) |
 | Scoring tests | `uv run pytest packages/patchwork-eval/tests` |
 | Score a model | `uv run patchwork-eval --model Qwen/Qwen2.5-0.5B-Instruct --task sarcasm --data demo/bounty/public_examples.jsonl` |
 | Rebuild demo data | `uv run python demo/scripts/build_demo_data.py` |

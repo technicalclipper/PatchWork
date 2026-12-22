@@ -131,6 +131,6 @@ def self_check(
         )
 
     del patched, model
-    if torch.cuda.is_available():
+    if torch.cuda.is_available() and torch.cuda.device_count() > 0:
         torch.cuda.empty_cache()
     return result

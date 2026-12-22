@@ -71,12 +71,19 @@ class Decision:
     est_cost: float | None = None
     entry_fee: float = 0.0
     reward: float = 0.0
+    #: False when the method runs on a CPU (no training, only the self-check).
+    uses_gpu: bool = True
 
     def message(self, task: str, params_b: float | None) -> str:
         if not self.enter:
             return f"Skipping: {self.reason}"
         size = f"{params_b:.1f}B" if params_b is not None else "model"
         hours = (self.est_seconds or 0) / 3600
+        if not self.uses_gpu:
+            return (
+                f"Matches rules: {task}, {size}, no GPU needed. Est. {(self.est_seconds or 0) / 60:.0f} min"
+                f" + {self.entry_fee:g} entry vs {self.reward:g} reward → entering"
+            )
         return (
             f"Matches rules: {task}, {size} fits VRAM. Est. {hours:.2f} GPU-h ≈ ${self.est_cost:.2f}"
             f" + {self.entry_fee:g} entry vs {self.reward:g} reward → entering"
@@ -128,12 +135,13 @@ def decide(
         return no("could not tell the base model's size")
     if params_b > rules.max_model_b:
         return no(f"the {params_b:.1f}B model is larger than my limit of {rules.max_model_b:g}B")
-    if gpu is None:
-        return no("no CUDA GPU on this machine")
     step = strategy.steps[0]
     method = get_method(step.method)
+    needs_gpu = getattr(method, "NEEDS_GPU", True)
+    if gpu is None and needs_gpu:
+        return no("no CUDA GPU on this machine")
     need = method.vram_gb(params_b)
-    if need > gpu.vram_gb:
+    if gpu is not None and needs_gpu and need > gpu.vram_gb:
         return no(f"{step.method} on the {params_b:.1f}B model needs about {need:.0f} GB, {gpu.label} has less")
 
     seconds = method.estimate_seconds(params_b, train_examples, step.params)
@@ -143,7 +151,7 @@ def decide(
     left = int(bounty["deadline"]) - now
     if left < seconds + DEADLINE_MARGIN_SECONDS:
         return no(f"{max(left, 0)}s left before the deadline, training needs about {seconds + DEADLINE_MARGIN_SECONDS:.0f}s")
-    cost = hours * rules.gpu_cost_per_hour
+    cost = hours * rules.gpu_cost_per_hour if needs_gpu else 0.0
     if reward < rules.min_profit_ratio * (cost + fee):
         return no(f"reward {reward:g} is under {rules.min_profit_ratio:g}x the cost (${cost:.2f} GPU + {fee:g} entry)")
-    return Decision(True, "matches", est_seconds=seconds, est_cost=cost, entry_fee=fee, reward=reward)
+    return Decision(True, "matches", est_seconds=seconds, est_cost=cost, entry_fee=fee, reward=reward, uses_gpu=needs_gpu)

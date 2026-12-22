@@ -10,6 +10,7 @@ url = "https://download.pytorch.org/whl/cu124"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu124" }
+# macOS has no CUDA builds: it gets the regular PyPI wheels (CPU and Apple GPU).
+torch = [{ index = "pytorch-cu124", marker = "sys_platform != 'darwin'" }]
 patchwork-eval = { workspace = true }
 patchwork-seal = { workspace = true }

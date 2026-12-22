@@ -9,7 +9,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 def pick_device(device: str | None = None) -> str:
     if device:
         return device
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    return "cuda" if torch.cuda.is_available() and torch.cuda.device_count() > 0 else "cpu"
 
 
 def load(

@@ -7,18 +7,20 @@ Each method module provides:
 - `vram_gb(params_b)` and `estimate_seconds(params_b, n_examples, params)`
 - `train(model_id, task, rows, out_dir, params, events, device)`, which
   writes the fix to `out_dir` and returns a `TrainResult`
+- optionally `NEEDS_GPU = False` when it runs on a CPU
 """
 
 from __future__ import annotations
 
 from types import ModuleType
 
-from . import dpo, lora_sft, prompt_search
+from . import dpo, lora_sft, pretrained, prompt_search
 
 METHODS: dict[str, ModuleType] = {
     "lora_sft": lora_sft,
     "dpo": dpo,
     "prompt_search": prompt_search,
+    "pretrained": pretrained,
 }
 
 

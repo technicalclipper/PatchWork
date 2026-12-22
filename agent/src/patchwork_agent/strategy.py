@@ -24,7 +24,7 @@ from typing import Any
 import yaml
 
 #: Methods this runner can execute, and the kind of fix each makes.
-METHOD_DELIVERABLES = {"lora_sft": "lora_adapter", "dpo": "lora_adapter", "prompt_search": "config_patch"}
+METHOD_DELIVERABLES = {"lora_sft": "lora_adapter", "dpo": "lora_adapter", "prompt_search": "config_patch", "pretrained": "lora_adapter"}
 SUPPORTED_METHODS = tuple(METHOD_DELIVERABLES)
 SUPPORTED_DELIVERABLES = ("lora_adapter", "config_patch")
 #: A bounty spec's deliverable that accepts either kind.
