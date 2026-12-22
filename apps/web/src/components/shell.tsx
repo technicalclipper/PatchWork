@@ -1,0 +1,241 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { shorten } from "@/lib/format";
+import { CopyButton } from "./client";
+import { useApp, type Role } from "./providers";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: ReactNode;
+  match: (path: string) => boolean;
+}
+
+const Icon = {
+  board: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M2.5 6.5h11M6.5 6.5v7" />
+    </svg>
+  ),
+  search: (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4" aria-hidden>
+      <circle cx="7" cy="7" r="4.25" />
+      <path d="M10.25 10.25 13.5 13.5" strokeLinecap="round" />
+    </svg>
+  ),
+};
+
+/**
+ * Each role's pages. Steps 13 and 14 add the poster pages (Create, My
+ * bounties, Delivered fixes) and the trainer pages (Dashboard, Live, History).
+ */
+const NAV: Record<Role, NavItem[]> = {
+  posting: [{ href: "/", label: "Bounty board", icon: Icon.board, match: (p) => p === "/" || p.startsWith("/bounties") }],
+  training: [{ href: "/", label: "Find bounties", icon: Icon.search, match: (p) => p === "/" || p.startsWith("/bounties") }],
+};
+
+export function Shell({ children, network }: { children: ReactNode; network: string }) {
+  const path = usePathname();
+  const { role, setRole } = useApp();
+
+  return (
+    <div className="flex min-h-dvh">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface md:flex">
+        <div className="flex h-14 items-center px-4">
+          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight text-fg">
+            <Logo />
+            Patchwork
+          </Link>
+        </div>
+
+        <div className="px-3 pt-1 pb-4">
+          <RoleSwitch role={role} onChange={setRole} />
+        </div>
+
+        <nav className="flex flex-col gap-0.5 px-3" aria-label="Main">
+          {NAV[role].map((item) => {
+            const active = item.match(path);
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors ${
+                  active ? "bg-surface-2 font-medium text-fg" : "text-muted hover:bg-surface-2 hover:text-fg"
+                }`}
+              >
+                <span className={active ? "text-fg" : "text-faint"}>{item.icon}</span>
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto flex items-center justify-between border-t border-line px-4 py-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+            <span className="size-1.5 rounded-full bg-warn" aria-hidden />
+            Stellar {network}
+          </span>
+          <ThemeToggle />
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/85 px-4 backdrop-blur-md sm:px-8">
+          <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
+            <Logo />
+          </Link>
+          <div className="md:hidden">
+            <RoleSwitch role={role} onChange={setRole} compact />
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="md:hidden">
+              <ThemeToggle />
+            </div>
+            <WalletButton />
+          </div>
+        </header>
+        <main className="flex-1 px-4 py-8 sm:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+function RoleSwitch({ role, onChange, compact }: { role: Role; onChange: (r: Role) => void; compact?: boolean }) {
+  const options: { value: Role; label: string }[] = [
+    { value: "posting", label: "Posting" },
+    { value: "training", label: "Training" },
+  ];
+  return (
+    <div role="radiogroup" aria-label="Role" className={`grid grid-cols-2 rounded-md bg-surface-2 p-0.5 ${compact ? "w-44" : ""}`}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={role === o.value}
+          onClick={() => onChange(o.value)}
+          className={`h-7 rounded-[5px] text-sm transition-all ${
+            role === o.value ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ThemeToggle() {
+  const { theme, setTheme } = useApp();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode`}
+      className="inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+    >
+      {theme === "dark" ? (
+        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+          <circle cx="8" cy="8" r="3" />
+          <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" strokeLinecap="round" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+          <path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z" strokeLinejoin="round" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+function WalletButton() {
+  const { wallet } = useApp();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  if (!wallet.address) {
+    return (
+      <div className="flex items-center gap-3">
+        {wallet.error && <span className="hidden text-xs text-bad sm:inline">{wallet.error}</span>}
+        <button
+          type="button"
+          onClick={() => void wallet.connect()}
+          disabled={wallet.status === "connecting"}
+          className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-60"
+        >
+          {wallet.status === "connecting" ? "Connecting…" : "Connect wallet"}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="inline-flex h-8 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm transition-colors hover:border-line-strong"
+      >
+        <span className="size-2 rounded-full bg-ok" aria-hidden />
+        <span className="num">{shorten(wallet.address)}</span>
+        <svg viewBox="0 0 16 16" className="size-3 text-faint" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
+          <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" className="card absolute right-0 mt-1.5 w-72 p-1.5 shadow-md">
+          <div className="px-2.5 pt-1.5 pb-2.5">
+            <div className="eyebrow">Connected</div>
+            <div className="mt-1 flex items-center gap-1.5">
+              <span className="num truncate text-sm text-fg-2">{shorten(wallet.address, 10, 8)}</span>
+              <CopyButton value={wallet.address} label="Copy address" />
+            </div>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              void wallet.disconnect();
+            }}
+            className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-sm text-fg-2 hover:bg-surface-2"
+          >
+            Disconnect
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The mark: a square with one corner patched. */
+export function Logo() {
+  return (
+    <svg viewBox="0 0 20 20" className="size-5" aria-hidden>
+      <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M10.5 10.5h8v4a4 4 0 0 1-4 4h-4z" fill="var(--accent)" />
+    </svg>
+  );
+}

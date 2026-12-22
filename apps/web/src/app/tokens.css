@@ -1,0 +1,126 @@
+/*
+ * Patchwork design tokens: the one place colours, type, spacing and radii are
+ * defined. Every screen uses these through Tailwind utilities (bg-surface,
+ * text-muted, border-line, text-ok, ...).
+ *
+ * One accent (ink blue) for actions and focus. Colour otherwise only carries
+ * meaning: ok = passed / paid, bad = failed / regression, warn = pending.
+ */
+
+:root {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --surface-2: #f4f4f2;
+  --line: #e6e5e1;
+  --line-strong: #d4d3ce;
+  --fg: #1b1b19;
+  --fg-2: #3d3c38;
+  --muted: #6d6c67;
+  --faint: #9c9b95;
+
+  --accent: #2a55d0;
+  --accent-hover: #2248b5;
+  --accent-soft: #eaeffc;
+  --accent-fg: #ffffff;
+
+  --ok: #17803d;
+  --ok-soft: #e7f5ec;
+  --bad: #c22f2f;
+  --bad-soft: #fcebeb;
+  --warn: #a35f00;
+  --warn-soft: #fdf3e2;
+
+  /* The live console is always dark. */
+  --term-bg: #111113;
+  --term-fg: #d9d9d6;
+  --term-muted: #75746f;
+
+  --shadow-sm: 0 1px 2px rgb(20 20 18 / 0.05);
+  --shadow-md: 0 1px 2px rgb(20 20 18 / 0.04), 0 4px 16px rgb(20 20 18 / 0.06);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0e0e0f;
+  --surface: #151517;
+  --surface-2: #1b1b1e;
+  --line: #27272b;
+  --line-strong: #36363b;
+  --fg: #ececea;
+  --fg-2: #c9c8c4;
+  --muted: #95948f;
+  --faint: #6a6965;
+
+  --accent: #7c9bff;
+  --accent-hover: #98b0ff;
+  --accent-soft: #1b2340;
+  --accent-fg: #0e0e0f;
+
+  --ok: #4cc47a;
+  --ok-soft: #12271a;
+  --bad: #f07070;
+  --bad-soft: #2d1515;
+  --warn: #e0a54a;
+  --warn-soft: #2b2010;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-muted: var(--term-muted);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  /* Type scale (px): 12 13 14 16 20 24 32 40. Body text is 14. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.5rem;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 3rem;
+
+  /* 8px grid: Tailwind's 4px unit, used in even steps. */
+  --spacing: 0.25rem;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+}
