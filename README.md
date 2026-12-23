@@ -127,4 +127,5 @@ Tests: contract 37, API 88, web 31 (including cross-checks against the Python se
 - [AGENTS.md](AGENTS.md): setup, how to run everything, environment variables
 - [docs/PLAN.md](docs/PLAN.md): the full design: flow, trust model, contract, API, evaluator, agent, reputation, UI
 - [docs/TESTNET.md](docs/TESTNET.md): every testnet run with its transactions
+- [deck/](deck/index.html): the pitch deck (open `deck/index.html` in a browser)
 - Per part: [contract](contracts/bounty), [API](services/api/README.md), [evaluator](services/evaluator/README.md), [agent](agent/README.md), [web app](apps/README.md), [strategies](strategies/README.md)
