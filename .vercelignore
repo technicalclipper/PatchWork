@@ -1,0 +1,10 @@
+# Vercel gets only what the web app and its read-only snapshot API need.
+/*
+!/package.json
+!/package-lock.json
+!/apps
+!/services
+/apps/web/.next
+/apps/web/test
+**/node_modules
+/services/api/test

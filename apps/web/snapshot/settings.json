@@ -1,0 +1,10 @@
+{
+  "takenAt": "2026-12-23T03:50:26.301Z",
+  "contractId": "CCQR6CZU4QRHFID4GE7OVZYHJVYBVJEGYHWWYW4UKBNJ6F7O3BQMKWVH",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "evaluatorSealKey": "41f67ca862a41ce008685b4b466ab8d7d44b859dc57f6bf58a44e018f5dfe677",
+  "x402Network": "stellar:testnet",
+  "readSource": "GB36TTBHS7WAQSBDGR2IETGECUDP3NRJDBMBX3KWD6FKKFJJ2RLEZUSH"
+}

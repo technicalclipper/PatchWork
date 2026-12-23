@@ -44,6 +44,8 @@ wandb/
 *.sqlite
 *.sqlite3
 *.db
+# The hosted site's read-only snapshot (apps/web/snapshot) is committed on purpose
+!apps/web/snapshot/*.sqlite
 
 # OS / editor
 .DS_Store
@@ -51,3 +53,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+.vercel
+.env*.local

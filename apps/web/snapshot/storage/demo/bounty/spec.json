@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "title": "Teach it to recognise sarcastic headlines",
+  "failure": "The model labels every news headline as sarcastic, so it only gets the sarcastic half right (50% on the hidden test). Make it tell sarcastic and straight headlines apart without hurting its general knowledge.",
+  "model": {
+    "base": "Qwen/Qwen2.5-0.5B-Instruct",
+    "license": "Apache-2.0"
+  },
+  "task": "sarcasm",
+  "scorer": "choice_accuracy",
+  "prompt": "Is this news headline sarcastic?\n\nHeadline: {text}\n\nAnswer with one word: yes or no.",
+  "data": {
+    "public_examples": "demo/bounty/public_examples.jsonl",
+    "train_pool": "demo/bounty/train_pool.jsonl",
+    "regression": "demo/bounty/regression.jsonl"
+  },
+  "baseline": {
+    "hidden_test_bps": 5000,
+    "regression_bps": 4600
+  },
+  "target_score_bps": 8000,
+  "max_regression_bps": 200,
+  "deliverable": "lora_adapter",
+  "scoring": "patchwork-eval, float32, next-token choice between yes/no (MMLU: A-D). Regression = base MMLU score minus patched MMLU score on regression.jsonl."
+}

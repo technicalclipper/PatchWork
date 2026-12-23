@@ -1,0 +1,23 @@
+{
+  "title": "Teach Qwen to recognise sarcastic headlines (web flow)",
+  "task": "sarcasm",
+  "failure": "The model calls almost every headline sarcastic, so it only gets the sarcastic half right.",
+  "version": 1,
+  "model": {
+    "base": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "scorer": "choice_accuracy",
+  "prompt": "Is this news headline sarcastic?\n\nHeadline: {text}\n\nAnswer with one word: yes or no.",
+  "data": {
+    "public_examples": "patchwork://examples/77bc325a27906c2d2d82f05c2e819d0e9a086cb5fb923aea5e62a60b61994fae.jsonl",
+    "train_pool": "patchwork://examples/55caa862236dd22289c9982e16e9352bd265c9fd1056c2d61c2aaa2a1643e934.jsonl",
+    "regression": "demo/bounty/regression.jsonl"
+  },
+  "target_score_bps": 8000,
+  "max_regression_bps": 200,
+  "hidden_test": {
+    "sealed": "patchwork://test-sets/b693cd92141db98484500161624a3c48d3b861628bab0d2da6dfd7f241ae9a05.sealed",
+    "examples": 300
+  },
+  "scoring": "patchwork-eval, float32, next-token choice between the task's answers. Regression = base MMLU score minus patched MMLU score on the regression set."
+}

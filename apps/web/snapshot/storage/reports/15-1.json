@@ -1,0 +1,300 @@
+{
+  "bounty_id": 15,
+  "submission_id": 1,
+  "agent": "GCRBUAEJ7GZP72C5EXBU4ZQXVJO4HHMMV3KKNXKWWVPNUUQKHZC5CAVJ",
+  "fix_hash": "512fb752ca877174ad23696c325cc2b20c1f24d1a959ed85205d79a0f49d3d53",
+  "kind": "lora_adapter",
+  "tx": "2db8e94e65b9d8a5ee640562303c3c225a84120dfd957257a276cb260ed011da",
+  "score_bps": 9000,
+  "regression_bps": -50,
+  "base_regression_bps": 4600,
+  "patched_regression_bps": 4650,
+  "clean": true,
+  "eligible": true,
+  "test_total": 300,
+  "regression_total": 200,
+  "public_base_bps": 5000,
+  "public_patched_bps": 9500,
+  "examples": [
+    {
+      "id": "public-0001",
+      "input": "dina and caroline manzo get blunt about family feud",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0002",
+      "input": "area man may have lied about having sex",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0003",
+      "input": "the fallen served for our freedom",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0004",
+      "input": "34 perfectly snarky tweets about 'the bachelor,' episode 3",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0005",
+      "input": "joe zee talks about the least glamorous part of his job",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0006",
+      "input": "tollbooth attendant wishes just one high-speed chase would crash through entry bar",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0007",
+      "input": "texas now regretting wasting doses of pancuronium bromide on innocent guys back in 1997, 2000, 2004",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0008",
+      "input": "area man a staunch single-gender voter",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0009",
+      "input": "charleston post and courier honors shooting victims with moving cover",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0010",
+      "input": "horrifying doll sitting on neighbor's porch whether it's halloween or not",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0011",
+      "input": "apple user acting like his dad just died",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0012",
+      "input": "dude with knit hat at party calls beer 'libations'",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0013",
+      "input": "for someone who says he hates making predictions, trump sure makes a lot of them",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0014",
+      "input": "watch: why juliette lewis' parents helped her get emancipated",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0015",
+      "input": "new monster energy defibrillator touts 1,200 volts delivered straight to heart",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0016",
+      "input": "study: american intestinal bacteria most obese in world",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0017",
+      "input": "as lebanon, jordan, tunisia end 'marry-your-rapist' laws, where next?",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0018",
+      "input": "world bank forecloses on world farm",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0019",
+      "input": "man who faced 20 years for marijuana possession freed after legal battle",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0020",
+      "input": "iggy azalea slams lorde's nirvana tribute",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0021",
+      "input": "area man up for anything except being the one who makes the decision",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0022",
+      "input": "'f**k it, i quit' anchor explains her dramatic exit",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0023",
+      "input": "3 top officials leave epa amid scott pruitt scandals",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0024",
+      "input": "even regular exercise isn't enough to cancel out too much sitting",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0025",
+      "input": "concerts held to wish world's poor good luck",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0026",
+      "input": "u.n. warns trump may be 7 months away from acquiring nuclear weapons",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0027",
+      "input": "what's better, fresh or frozen turkey?",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0028",
+      "input": "woman on gym treadmill cranks incline up to 90 degrees",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0029",
+      "input": "donald glover's 'this is america,' through the eyes of a jim crow historian",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0030",
+      "input": "nba players to start paying for retired players' health insurance",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0031",
+      "input": "man stuck in no-man's land between two domino's delivery areas",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0032",
+      "input": "clinton and sanders face off in wyoming as race heats up",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0033",
+      "input": "brian williams retreats to mountainside hut to meditate on fickle nature of truth",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0034",
+      "input": "chorus to 'juke box hero' playing on repeat in monk's bowed head",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0035",
+      "input": "report: employers know within first 5 minutes of job interview whether they will murder applicant",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0036",
+      "input": "the restrictions journalists agreed to in order to attend the koch brothers' conference",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0037",
+      "input": "6 netflix releases with black stars to watch this june",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0038",
+      "input": "new 'cut off your genitals' challenge gains popularity among teens online",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "no"
+    },
+    {
+      "id": "public-0039",
+      "input": "latest gop debate concludes with candidates wrestling squealing pig to ground and slaughtering it",
+      "answer": "yes",
+      "base": "yes",
+      "patched": "yes"
+    },
+    {
+      "id": "public-0040",
+      "input": "for steve bannon, money isn't everything",
+      "answer": "no",
+      "base": "yes",
+      "patched": "no"
+    }
+  ]
+}

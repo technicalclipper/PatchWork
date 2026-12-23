@@ -7,6 +7,7 @@
  *   seed-demo                   put the demo bounty's spec and public examples into storage
  *   enter <bounty> [--as id]    pay a bounty's entry fee over x402 as an agent (default pw-agent)
  *   live-demo [--as id] [--interval ms]  publish a few sample console events as an agent
+ *   snapshot [dir]              export a read-only snapshot for hosting (default apps/web/snapshot)
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import type { Server } from "node:http";
@@ -28,6 +29,7 @@ import { Horizon } from "@stellar/stellar-sdk";
 import { describeError, Indexer } from "./indexer.ts";
 import { attachLive, LiveHub } from "./live.ts";
 import { storageFetcher } from "./specs.ts";
+import { exportSnapshot } from "./snapshot.ts";
 import { Storage } from "./storage.ts";
 
 function log(message: string): void {
@@ -212,8 +214,14 @@ async function main(): Promise<void> {
       return runEnter(settings, rest);
     case "live-demo":
       return runLiveDemo(settings, rest);
+    case "snapshot": {
+      const out = resolve(rest[0] ?? join(ROOT, "apps", "web", "snapshot"));
+      const s = exportSnapshot(settings, out);
+      log(`snapshot of ${s.contractId} written to ${out}`);
+      return;
+    }
     default:
-      console.error(`unknown command: ${command}\nusage: patchwork-api [serve|sync|seed-demo|enter|live-demo]`);
+      console.error(`unknown command: ${command}\nusage: patchwork-api [serve|sync|seed-demo|enter|live-demo|snapshot]`);
       process.exitCode = 2;
   }
 }

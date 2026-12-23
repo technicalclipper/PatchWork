@@ -8,6 +8,26 @@ import { CopyButton } from "./client";
 import { roleForPath } from "@/lib/prefs";
 import { useApp, type Role } from "./providers";
 
+/** Set on the hosted site, which serves a read-only snapshot of testnet (apps/web/snapshot). */
+const SNAPSHOT = process.env.NEXT_PUBLIC_SNAPSHOT === "1";
+const REPO = "https://github.com/technicalclipper/PatchWork#try-it";
+
+function SnapshotNote() {
+  return (
+    <a
+      href={REPO}
+      target="_blank"
+      rel="noreferrer"
+      title="This site shows a snapshot of Patchwork on Stellar testnet. Posting, entering and the live console run when you start it yourself."
+      className="hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-line-strong hover:text-fg sm:inline-flex"
+    >
+      <span className="size-1.5 rounded-full bg-warn" />
+      Read-only snapshot of testnet
+      <span className="text-accent">Run it live: npm run demo →</span>
+    </a>
+  );
+}
+
 interface NavItem {
   href: string;
   label: string;
@@ -166,6 +186,7 @@ export function Shell({ children, network }: { children: ReactNode; network: str
           <div className="md:hidden">
             <RoleSwitch role={role} onChange={setRole} compact />
           </div>
+          {SNAPSHOT && <SnapshotNote />}
           <div className="ml-auto flex items-center gap-2">
             <div className="md:hidden">
               <ThemeToggle />

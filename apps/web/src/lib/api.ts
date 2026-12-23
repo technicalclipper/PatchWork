@@ -4,7 +4,9 @@
  */
 import type { AgentPublic, BountyDetail, BountyList, BountyStatus, Config, LeaderboardItem, ScoreReport, Stats } from "./types.ts";
 
-export const API_URL = (process.env.API_URL ?? "http://localhost:8787").replace(/\/$/, "");
+// On Vercel the snapshot API is this app's own /api route, reached at the production address.
+const HOSTED = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/api` : undefined;
+export const API_URL = (process.env.API_URL ?? HOSTED ?? "http://localhost:8787").replace(/\/$/, "");
 
 export class ApiUnavailable extends Error {
   constructor(public readonly url: string, cause: unknown) {

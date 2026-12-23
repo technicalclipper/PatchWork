@@ -9,6 +9,8 @@ const config: NextConfig = {
   experimental: { agentUpgrade: false },
   // The repo root holds other lockfiles (Rust, uv) and the npm workspace.
   turbopack: { root: resolve(import.meta.dirname, "../..") },
+  // The hosted snapshot's data ships with its API route.
+  outputFileTracingIncludes: { "/api/[...path]": ["./snapshot/**/*"] },
 };
 
 export default config;
