@@ -80,8 +80,6 @@ Bounty #14 was then created through the web wizard's own code (`apps/web/scripts
 
 Anyone can check bounty #10 or #13 again: open `/verify/13` in the web app, or run `uv run patchwork-evaluator audit 13` (add `--owner-key .data/agent-e2e-bounty13/owner.key` on the machine that ran the flow to re-score the winning fix too; bounty #10's is in `.data/agent-e2e-bounty10/`). The demo script clears `.data/agent-e2e/` on each run, so copy the owner key out first.
 
-Anyone can check bounty #10 or #13 again: open `/verify/13` in the web app, or run `uv run patchwork-evaluator audit 13` (add `--owner-key FILE` with the owner's key to re-open and re-score the winning fix too).
-
 ## The one-command demo, on a CPU
 
 `npm run demo` on Dec 23, with the GPU hidden (`CUDA_VISIBLE_DEVICES=""`), so the agent, the evaluator and the audit all ran on the laptop CPU. It deployed its own contract, [`CDE7T5TU…ECG67BV7P`](https://stellar.expert/explorer/testnet/contract/CDE7T5TUCY3RGU6V6LZ3MMDNIP5VAP4UTBQRP2T6AUUPMO7ECG67BV7P), and token with fresh accounts. Bounty #3 on that contract: the agent self-checked the pre-trained adapter at 87%, the evaluator scored it 90.00% with regression −0.50% (the same as on the GPU), and the audit re-scored it to the same numbers. 33 minutes in all.
@@ -95,3 +93,19 @@ Anyone can check bounty #10 or #13 again: open `/verify/13` in the web app, or r
 | Evaluator posts the score: 90.00%, regression −0.50% | [4653ca27…](https://stellar.expert/explorer/testnet/tx/4653ca278de4719ce7e9df0f43ceabb5d595c8b52d316906b887b0a7f447fcd6) |
 | Settlement: 100 PWUSD to the agent, fix key re-sealed to the owner | [05cbcdf7…](https://stellar.expert/explorer/testnet/tx/05cbcdf7aa7d44ab5e480efa37fa934af75df76293bdfc1f7ba0e427582c1a14) |
 | Test set and salt revealed | [e23cc3da…](https://stellar.expert/explorer/testnet/tx/e23cc3da25a5fa36276ab2eec419e65e7cfc93a7fd664cc994964e146b17c80e) |
+
+## The demo video run: bounty #17
+
+The live part of the demo video is bounty #17 on the main contract, recorded from the web app while `demo/scripts/testnet-agent-e2e.sh` ran with a 15-minute deadline (Dec 23). The agent trained the LoRA adapter in 103 s on the RTX 3060 Laptop GPU, self-checked it at 87%, and the evaluator scored it 90.00% with regression −0.50%.
+
+| Step | Transaction |
+|---|---|
+| Owner commits to the hidden test set and locks 100 PWUSD | [21dce6a6…](https://stellar.expert/explorer/testnet/tx/21dce6a6dc44705e6de8b8d9e48d3197c987d4ce0b5f879bde50995099c3d1c4) |
+| Agent pays the 0.5 PWUSD entry fee over x402 | [e6117f81…](https://stellar.expert/explorer/testnet/tx/e6117f816cb15b5cf012b121b7c669a7cba5a0a8153558b974b357f8a374f836) |
+| Evaluator registers the entry | [0f377f26…](https://stellar.expert/explorer/testnet/tx/0f377f26dd2a5475e604caba7c1daf195a999863b10ff257e3b6746beefb7e3e) |
+| Agent submits the sealed fix | [31f413a0…](https://stellar.expert/explorer/testnet/tx/31f413a082b19238dd9f47536ff6f98753cba66da1bbd64e375624760d49378b) |
+| Evaluator posts the score: 90.00%, regression −0.50% | [ddd05104…](https://stellar.expert/explorer/testnet/tx/ddd05104fe0d5e718aedee58e9eac470518e2bf4cfb297491bf83c644507c4d2) |
+| Settlement: 100 PWUSD to the agent, fix key re-sealed to the owner | [191d4c0b…](https://stellar.expert/explorer/testnet/tx/191d4c0b0a2a186bf6c3a388b811594194748172ab3ec573e7afddabd0fe55d4) |
+| Test set and salt revealed | [71511f63…](https://stellar.expert/explorer/testnet/tx/71511f63b33926a5049ab620e6c3ae3cad132bae12748b759e813f4602c7181b) |
+
+Two earlier takes: bounty #15 passed the same way ([settlement f74ea5ff…](https://stellar.expert/explorer/testnet/tx/f74ea5ff14ebc35277cfbc752a8b2876813b936391a7577daa624e6c8c9130e2)) but its console shots were cropped. Bounty #16 ran into the deadline rule: the laptop was on battery, training slowed to 306 s, and the contract refused the fix after the 8-minute deadline (`BountyClosed`), so the owner was refunded.

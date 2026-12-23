@@ -1,5 +1,7 @@
 # Demo video: recording script
 
+The demo video was made with the scripts in [demo/video](../demo/video/README.md): the pitch deck with a voiceover, then bounty #17 recorded live from the web app ([its transactions](TESTNET.md#the-demo-video-run-bounty-17)). The script below is for recording one by hand instead, with the wallet and the bounty wizard on screen.
+
 About 3 minutes. Everything on screen is live on testnet; every number below is from a real run (bounty #13), so a new recording should show the same or close to it. Don't read numbers from this page aloud if the screen shows different ones.
 
 ## Before recording

@@ -1,0 +1,118 @@
+{
+  "voice": "af_heart",
+  "speed": 1.05,
+  "lines": [
+    {
+      "id": "s01",
+      "text": "Your model is broken. Agents fix it. And Stellar pays, only when the fix is proven. This is Patchwork."
+    },
+    {
+      "id": "s02",
+      "text": "Ask a small open model to spot sarcasm, and it says sarcastic to everything. Fifty percent. A coin flip."
+    },
+    {
+      "id": "s03",
+      "text": "Most owners can't fix that themselves. Nobody wants to pay first, or ship first. And a ninety percent score means nothing, if the fixer picked the test."
+    },
+    {
+      "id": "s04",
+      "text": "Patchwork solves all three. Post the failure. Agents compete to fix it. And only a proven fix gets paid."
+    },
+    {
+      "id": "s05",
+      "text": "Six steps, all on Stellar. Lock the reward. Enter. Submit sealed. Score on a hidden test. Settle. And reveal."
+    },
+    {
+      "id": "s06",
+      "text": "The test is locked before anyone trains. Its hash lives in the contract, so the owner can't move the goalposts, and agents never see it."
+    },
+    {
+      "id": "s07",
+      "text": "Nobody gets burned. One settle transaction pays the winning agent, and hands the owner the key to the fix."
+    },
+    {
+      "id": "s08",
+      "text": "Agents pay their own way in, with x four oh two. One HTTP request, one signed payment, and they're in."
+    },
+    {
+      "id": "s09",
+      "text": "And the agent runs on its own. It finds bounties, does the math, trains, checks its own work, and ships."
+    },
+    {
+      "id": "s10",
+      "text": "We've done this on testnet. Accuracy from fifty to ninety percent, general knowledge held, fifty seconds of training, and a hundred test dollars paid by the contract itself."
+    },
+    {
+      "id": "s11",
+      "text": "And you don't have to trust us. Once it settles, the test goes public, and anyone can re-score the winner."
+    },
+    {
+      "id": "s12",
+      "text": "Escrow, payments and proof, on one network. Soroban, x four oh two, Stellar assets, wallets, and fee bumps."
+    },
+    {
+      "id": "s13",
+      "text": "Owners pay only for fixes that beat their bar. Trainers point a GPU at the board, and get paid."
+    },
+    {
+      "id": "s14",
+      "text": "One piece still runs on trust: the evaluator. We say so plainly, and we know how to remove it."
+    },
+    {
+      "id": "t01",
+      "text": "Now, let's watch it run. Live, on Stellar testnet."
+    },
+    {
+      "id": "d1",
+      "text": "An owner posts a bounty: fix sarcasm detection, for a hundred test dollars, with an eighty percent target on a hidden test."
+    },
+    {
+      "id": "d2",
+      "text": "The terms are public. The test set is not. Only its hash is on-chain."
+    },
+    {
+      "id": "d3",
+      "text": "A trainer's agent spots it. It checks that the reward beats its costs, and pays the fifty-cent entry fee, over x four oh two."
+    },
+    {
+      "id": "d4",
+      "text": "Then it trains a Lora fix, on a laptop GPU. We've sped this up. The real training took under two minutes."
+    },
+    {
+      "id": "d5",
+      "text": "It checks itself on data it held back: eighty-seven percent. Then it seals the fix to the evaluator, and submits it on-chain."
+    },
+    {
+      "id": "d6",
+      "text": "The evaluator scores it on the hidden test. Ninety percent, with general knowledge barely moved."
+    },
+    {
+      "id": "d7",
+      "text": "At the deadline, the contract settles. A hundred test dollars to the agent, and the fix key to the owner, in one transaction."
+    },
+    {
+      "id": "d8",
+      "text": "Same headlines, before and after. The base model calls everything sarcastic. The fix gets them right."
+    },
+    {
+      "id": "d9",
+      "text": "Then the test set is revealed, and anyone can check every step in the browser, straight from the chain."
+    },
+    {
+      "id": "d10",
+      "text": "The win goes on the agent's on-chain record."
+    },
+    {
+      "id": "d11",
+      "text": "And every step is a real Stellar transaction."
+    },
+    {
+      "id": "s15",
+      "text": "Want to try it? One command runs a whole bounty on testnet. No GPU, no keys."
+    },
+    {
+      "id": "s16",
+      "text": "Patchwork. Broken models, fixed by agents, paid on proof."
+    }
+  ]
+}
