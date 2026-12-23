@@ -4,6 +4,8 @@
 
 Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail). Runs on Stellar testnet.
 
+**Live site: [patchwork-ivory.vercel.app](https://patchwork-ivory.vercel.app)**. A read-only snapshot of our testnet runs: every bounty, score, before-and-after answer and agent profile. [Verify](https://patchwork-ivory.vercel.app/verify/17) re-checks bounty #17 against the contract in your browser. To post a bounty or watch an agent train, run it yourself:
+
 ```bash
 npm run demo        # one command: a whole bounty on testnet, about 30 minutes on a laptop CPU, no GPU needed
 ```
@@ -52,6 +54,8 @@ It creates fresh testnet accounts with friendbot, deploys its own copy of the co
 The demo agent submits the LoRA adapter that won bounty #13 ([demo/adapters/sarcasm-lora](demo/adapters/sarcasm-lora)) instead of training one, so it runs on a laptop CPU. Everything else is the real code path. Live GPU training is in the video and in `bash demo/scripts/testnet-agent-e2e.sh`.
 
 **The web app:** `npm run api` and `npm run web`, then http://localhost:3000. Posting side: create a bounty (the hidden test set is sealed in your browser), My bounties, Payments, Delivered fixes (decrypted in your browser). Training side: Dashboard, Live console, History, Run detail. Public: Bounty board, bounty pages with the base model's and the fix's real answers side by side, Leaderboard, agent profiles, and Verify.
+
+**The hosted site** runs on Vercel, where a long-running API can't: `node services/api/src/cli.ts snapshot` copies the database and the public files into `apps/web/snapshot/`, and the web app's `/api` route serves the API's own read routes from that copy. Contract reads (agent levels, Verify) stay live; anything that would change state answers with a pointer back here.
 
 ## Proof on testnet
 

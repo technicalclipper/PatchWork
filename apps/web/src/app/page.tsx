@@ -22,11 +22,14 @@ const SORTS: { sort: ListSort; label: string }[] = [
   { sort: "deadline", label: "Ending soon" },
 ];
 
+// The hosted snapshot has no open bounties, so its board starts on all of them.
+const DEFAULT_STATUS: ListStatus = process.env.NEXT_PUBLIC_SNAPSHOT === "1" ? "all" : "open";
+
 type Search = Promise<{ status?: string; sort?: string }>;
 
 export default async function BoardPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
-  const status = (TABS.find((t) => t.status === q.status)?.status ?? "open") as ListStatus;
+  const status = (TABS.find((t) => t.status === q.status)?.status ?? DEFAULT_STATUS) as ListStatus;
   const sort = (SORTS.find((s) => s.sort === q.sort)?.sort ?? "newest") as ListSort;
 
   let list: BountyList;
@@ -117,7 +120,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Search
 
 function href(status: ListStatus, sort: ListSort): string {
   const p = new URLSearchParams();
-  if (status !== "open") p.set("status", status);
+  if (status !== DEFAULT_STATUS) p.set("status", status);
   if (sort !== "newest") p.set("sort", sort);
   const s = p.toString();
   return s ? `/?${s}` : "/";
